@@ -8,6 +8,7 @@ import { useVendors } from '@/composables/useVendors'
 import { useAuth } from '@/composables/useAuth'
 import { authHeaders } from '@/utils/token'
 import { parseProductExcel, SAMPLE_PRODUCT_NAME, type ImportRow } from '@/utils/productExcel'
+import { promoLabel } from '@/utils/promo'
 import { uploadProductImage, removeProductImage } from '@/utils/productImages'
 import type { ProductDoc } from '@/db/schemas/product'
 import ProductList from '@/components/product/ProductList.vue'
@@ -218,7 +219,7 @@ function handleEditProduct(product: ProductDoc) {
 async function handleSaveProduct(data: {
   name: string; price: number; stock: number | null;
   barcode: string | null; categoryId: string; vendorId: string | null;
-  isActive: boolean; sortOrder: number;
+  promoBuy: number | null; promoFree: number | null; isActive: boolean; sortOrder: number;
 }, image: Blob | null | undefined) {
   let savedId: string | null
   if (editingProduct.value) {
@@ -237,6 +238,7 @@ async function handleSaveProduct(data: {
     if (data.isActive !== old.isActive) changes.isActive = { from: old.isActive, to: data.isActive }
     if (data.name !== old.name) changes.name = { from: old.name, to: data.name }
 
+    if (promoLabel(data) !== promoLabel(old)) changes.promo = { from: promoLabel(old) || null, to: promoLabel(data) || null }
     if (image !== undefined) changes.image = { from: old.imageId ?? null, to: image ? '新圖片' : null }
 
     await updateProduct(old.id, data)

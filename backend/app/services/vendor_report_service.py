@@ -56,9 +56,11 @@ async def get_vendor_monthly_report(
             name = vendors[vid].name if vid in vendors else (it.vendor_name or UNASSIGNED)
             g = groups[vid] = {"vendor_id": vid, "vendor_name": name, "lines": {}, "sort": vendors[vid].sort_order if vid in vendors else 10**6}
         key = (it.product_name, it.unit_price)
-        line = g["lines"].setdefault(key, {"name": it.product_name, "price": it.unit_price, "quantity": 0, "total": 0})
+        line = g["lines"].setdefault(key, {"name": it.product_name, "price": it.unit_price, "quantity": 0, "free": 0, "total": 0})
         line["quantity"] += it.quantity
         line["total"] += it.subtotal
+        if it.unit_price:  # units handed over but not charged (buy N get M)
+            line["free"] += it.quantity - it.subtotal // it.unit_price
 
     result = []
     for g in sorted(groups.values(), key=lambda g: (g["sort"], g["vendor_name"])):
@@ -68,6 +70,7 @@ async def get_vendor_monthly_report(
             "vendor_name": g["vendor_name"],
             "items": lines,
             "total_quantity": sum(l["quantity"] for l in lines),
+            "total_free": sum(l["free"] for l in lines),
             "total_amount": sum(l["total"] for l in lines),
         })
     return {"month": month, "vendors": result}

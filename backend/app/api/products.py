@@ -32,6 +32,8 @@ class ProductCreate(BaseModel):
     barcode: Optional[str] = None
     category_id: str
     vendor_id: Optional[str] = None
+    promo_buy: Optional[int] = None
+    promo_free: Optional[int] = None
     is_active: bool = True
     sort_order: int = 0
     company_id: Optional[str] = None
@@ -44,6 +46,8 @@ class ProductUpdate(BaseModel):
     barcode: Optional[str] = None
     category_id: Optional[str] = None
     vendor_id: Optional[str] = None
+    promo_buy: Optional[int] = None
+    promo_free: Optional[int] = None
     is_active: Optional[bool] = None
     sort_order: Optional[int] = None
 
@@ -57,6 +61,8 @@ class ProductResponse(BaseModel):
     category_id: str
     vendor_id: Optional[str] = None
     image_id: Optional[str] = None
+    promo_buy: Optional[int] = None
+    promo_free: Optional[int] = None
     is_active: bool
     sort_order: int
     company_id: str
@@ -65,7 +71,8 @@ class ProductResponse(BaseModel):
 def _resp(r: Product) -> ProductResponse:
     return ProductResponse(
         id=r.id, name=r.name, price=r.price, stock=r.stock, barcode=r.barcode,
-        category_id=r.category_id, vendor_id=r.vendor_id, image_id=r.image_id, is_active=r.is_active,
+        category_id=r.category_id, vendor_id=r.vendor_id, image_id=r.image_id,
+        promo_buy=r.promo_buy, promo_free=r.promo_free, is_active=r.is_active,
         sort_order=r.sort_order, company_id=r.exhibition_id,
     )
 
@@ -76,6 +83,13 @@ async def _check_vendor(db: AsyncSession, vendor_id: Optional[str], company_id: 
     vendor = await db.get(Vendor, vendor_id)
     if not vendor or vendor.company_id != company_id:
         raise HTTPException(status_code=400, detail="廠商不存在")
+
+
+def _check_promo(buy: Optional[int], free: Optional[int]) -> None:
+    if buy is None and free is None:
+        return
+    if buy is None or free is None or not (1 <= buy <= 999 and 1 <= free <= 999):
+        raise HTTPException(status_code=400, detail="買幾送幾都要填 1 以上的數字")
 
 
 @router.get("", response_model=list[ProductResponse])
@@ -100,6 +114,7 @@ async def create_product(
 ):
     cid = resolve_company_id(current_user, body.company_id)
     await _check_vendor(db, body.vendor_id, cid)
+    _check_promo(body.promo_buy, body.promo_free)
     now = int(time.time() * 1000)
     prod = Product(
         id=str(uuid.uuid4()),
@@ -110,6 +125,8 @@ async def create_product(
         price=body.price,
         stock=body.stock,
         barcode=body.barcode,
+        promo_buy=body.promo_buy,
+        promo_free=body.promo_free,
         is_active=body.is_active,
         sort_order=body.sort_order,
         created_at=now,
@@ -145,6 +162,9 @@ async def update_product(
     if "vendor_id" in body.model_fields_set and body.vendor_id != prod.vendor_id:
         await _check_vendor(db, body.vendor_id, prod.exhibition_id)
         prod.vendor_id = body.vendor_id
+    if body.model_fields_set & {"promo_buy", "promo_free"}:
+        _check_promo(body.promo_buy, body.promo_free)
+        prod.promo_buy, prod.promo_free = body.promo_buy, body.promo_free
     if body.is_active is not None: prod.is_active = body.is_active
     if body.sort_order is not None: prod.sort_order = body.sort_order
     prod.updated_at = int(time.time() * 1000)

@@ -4,6 +4,7 @@ import { LOCALE } from '@/constants/locale'
 import { PAYMENT_LABEL, type PaymentMethod } from '@/constants/payment'
 import { formatCurrency, formatDateTime } from '@/utils/format'
 import type { OrderDoc } from '@/db/schemas/order'
+import { lineFreeCount } from '@/utils/promo'
 
 defineProps<{
   show: boolean
@@ -43,7 +44,7 @@ const showDeleteConfirm = ref(false)
         <div v-for="item in order.items" :key="item.productId" class="d-flex align-items-center justify-content-between py-2 border-bottom">
           <div>
             <div class="small fw-medium text-primary">{{ item.productName }}</div>
-            <div class="extra-small text-muted">{{ formatCurrency(item.unitPrice) }} x {{ item.quantity }}</div>
+            <div class="extra-small text-muted">{{ formatCurrency(item.unitPrice) }} x {{ item.quantity }}<template v-if="lineFreeCount(item)">（含贈 {{ lineFreeCount(item) }} 個）</template></div>
           </div>
           <span class="small fw-bold">{{ formatCurrency(item.subtotal) }}</span>
         </div>

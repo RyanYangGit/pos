@@ -1,15 +1,21 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import type { CartItem } from '@/composables/useCart'
 import { formatCurrency } from '@/utils/format'
+import { promoFreeCount, promoLabel, promoUnclaimed } from '@/utils/promo'
 
-defineProps<{
+const props = defineProps<{
   item: CartItem
 }>()
+
+const freeCount = computed(() => promoFreeCount(props.item, props.item.quantity))
+const unclaimed = computed(() => promoUnclaimed(props.item, props.item.quantity))
 
 const emit = defineEmits<{
   increment: [productId: string]
   decrement: [productId: string]
   remove: [productId: string]
+  setQuantity: [productId: string, quantity: number]
 }>()
 </script>
 
@@ -18,6 +24,16 @@ const emit = defineEmits<{
     <div class="flex-grow-1 min-width-0">
       <div class="fw-medium small item-name">{{ item.productName }}</div>
       <div class="item-unit-price mt-1">{{ formatCurrency(item.unitPrice) }}</div>
+      <div v-if="promoLabel(item)" class="item-promo mt-1">
+        {{ promoLabel(item) }}<template v-if="freeCount">，含贈 {{ freeCount }} 個</template>
+      </div>
+      <button
+        v-if="unclaimed"
+        class="btn claim-btn mt-1"
+        @click="emit('setQuantity', item.productId, item.quantity + unclaimed)"
+      >
+        加入贈品 {{ unclaimed }} 個
+      </button>
     </div>
     <div class="d-flex align-items-center gap-2">
       <button
@@ -56,6 +72,25 @@ const emit = defineEmits<{
 .item-unit-price {
   font-size: 0.75rem;
   color: var(--c-text-muted);
+}
+.item-promo {
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: #15803d;
+}
+.claim-btn {
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: 8px;
+  background-color: #15803d;
+  color: #fff;
+  font-size: 0.8125rem;
+  font-weight: 700;
+}
+.claim-btn:hover,
+.claim-btn:active {
+  background-color: #166534;
+  color: #fff;
 }
 .qty-btn {
   width: 32px;

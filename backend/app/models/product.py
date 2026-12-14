@@ -18,6 +18,9 @@ class Product(Base):
     stock: Mapped[int | None] = mapped_column(Integer, nullable=True)
     barcode: Mapped[str | None] = mapped_column(String(255), nullable=True, default=None)
     image_id: Mapped[str | None] = mapped_column(String(36), nullable=True, default=None)  # current ProductImage
+    # Buy `promo_buy`, get `promo_free` more at no charge; both set or both null
+    promo_buy: Mapped[int | None] = mapped_column(Integer, nullable=True, default=None)
+    promo_free: Mapped[int | None] = mapped_column(Integer, nullable=True, default=None)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     sort_order: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[int] = mapped_column(BigInteger)

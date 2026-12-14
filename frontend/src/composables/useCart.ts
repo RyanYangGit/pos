@@ -1,12 +1,17 @@
 import { ref, computed } from 'vue'
 import type { ProductDoc } from '@/db/schemas/product'
+import { promoFreeCount, type Promo } from '@/utils/promo'
 
-export interface CartItem {
+export interface CartItem extends Promo {
   productId: string
   productName: string
   unitPrice: number
-  quantity: number
-  subtotal: number
+  quantity: number  // everything handed over, free units included
+  subtotal: number  // charged units only
+}
+
+function chargeFor(item: CartItem): number {
+  return item.unitPrice * (item.quantity - promoFreeCount(item, item.quantity))
 }
 
 const items = ref<CartItem[]>([])
@@ -26,7 +31,7 @@ export function useCart() {
     const existing = items.value.find(i => i.productId === product.id)
     if (existing) {
       existing.quantity++
-      existing.subtotal = existing.unitPrice * existing.quantity
+      existing.subtotal = chargeFor(existing)
     } else {
       items.value.push({
         productId: product.id,
@@ -34,6 +39,8 @@ export function useCart() {
         unitPrice: product.price,
         quantity: 1,
         subtotal: product.price,
+        promoBuy: product.promoBuy ?? null,
+        promoFree: product.promoFree ?? null,
       })
     }
     // Haptic feedback
@@ -50,7 +57,7 @@ export function useCart() {
     const item = items.value.find(i => i.productId === productId)
     if (item) {
       item.quantity = quantity
-      item.subtotal = item.unitPrice * quantity
+      item.subtotal = chargeFor(item)
     }
   }
 

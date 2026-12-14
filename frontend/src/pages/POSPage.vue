@@ -307,6 +307,7 @@ function handleCameraScanned(code: string) {
         @increment="handleIncrement"
         @decrement="handleDecrement"
         @remove="removeItem"
+        @set-quantity="updateQuantity"
         @clear="clearCart"
         @confirm="handleConfirmCheckout"
       />
@@ -375,6 +376,7 @@ function handleCameraScanned(code: string) {
         @increment="handleIncrement"
         @decrement="handleDecrement"
         @remove="removeItem"
+        @set-quantity="updateQuantity"
         @clear="clearCart"
         @confirm="handleConfirmCheckout"
       />

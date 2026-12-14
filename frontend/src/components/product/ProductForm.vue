@@ -10,6 +10,8 @@ interface ProductLike {
   id: string; name: string; price: number; stock: number | null
   barcode: string | null; categoryId: string; isActive: boolean; sortOrder: number
   imageId?: string | null
+  promoBuy?: number | null
+  promoFree?: number | null
   vendorId?: string | null
 }
 
@@ -31,6 +33,8 @@ const emit = defineEmits<{
     barcode: string | null
     categoryId: string
     vendorId: string | null
+    promoBuy: number | null
+    promoFree: number | null
     isActive: boolean
     sortOrder: number
   }, image: Blob | null | undefined]  // undefined = unchanged, null = remove
@@ -45,6 +49,13 @@ const categoryId = ref('')
 const vendorId = ref('')
 const hasVendors = computed(() => (props.vendors?.length ?? 0) > 0)
 const isActive = ref(true)
+const promoBuy = ref('')
+const promoFree = ref('')
+// Both blank = no promo; otherwise both must be whole numbers from 1
+const promoValid = computed(() => {
+  const values = [promoBuy.value, promoFree.value].map(v => String(v ?? '').trim())
+  return values.every(v => v === '') || values.every(v => /^[1-9]\d{0,2}$/.test(v))
+})
 const isEditing = computed(() => !!props.product)
 const title = computed(() => isEditing.value ? LOCALE.editProduct : LOCALE.addProduct)
 
@@ -74,6 +85,8 @@ async function handleImageChange(e: Event) {
 
 watch(() => props.show, (val) => {
   setImage(undefined)
+  promoBuy.value = props.product?.promoBuy ? String(props.product.promoBuy) : ''
+  promoFree.value = props.product?.promoFree ? String(props.product.promoFree) : ''
   if (val && props.product) {
     name.value = props.product.name
     price.value = String(props.product.price)
@@ -102,6 +115,8 @@ function handleSave() {
     barcode: barcode.value.trim() || null,
     categoryId: categoryId.value,
     vendorId: vendorId.value || null,
+    promoBuy: promoBuy.value ? Number(promoBuy.value) : null,
+    promoFree: promoFree.value ? Number(promoFree.value) : null,
     isActive: isActive.value,
     sortOrder: props.product?.sortOrder || 0,
   }, newImage.value)
@@ -109,7 +124,7 @@ function handleSave() {
 }
 
 const canSave = computed(() =>
-  !!name.value.trim() && !!price.value && (!hasVendors.value || !!vendorId.value)
+  !!name.value.trim() && !!price.value && (!hasVendors.value || !!vendorId.value) && promoValid.value
 )
 
 function handleClose() {
@@ -201,6 +216,15 @@ function handleClose() {
           inputmode="numeric"
         />
 
+        <van-field label="買幾送幾" :error-message="promoValid ? '' : '兩格都要填 1 以上的數字，或都留空'">
+          <template #input>
+            <div class="d-flex align-items-center gap-2">
+              買 <input v-model="promoBuy" type="text" inputmode="numeric" placeholder="無" aria-label="買幾個" class="promo-input" />
+              送 <input v-model="promoFree" type="text" inputmode="numeric" placeholder="無" aria-label="送幾個" class="promo-input" />
+            </div>
+          </template>
+        </van-field>
+
         <van-field
           v-model="barcode"
           :label="LOCALE.barcode"
@@ -264,6 +288,15 @@ function handleClose() {
   width: 100%;
   height: 100%;
   object-fit: contain;
+}
+/* scroll instead of squashing the rows when the form is taller than the screen */
+.product-form :deep(.van-cell) { flex-shrink: 0; }
+.promo-input {
+  width: 56px;
+  height: 36px;
+  border: 1px solid var(--c-border);
+  border-radius: var(--radius-sm);
+  text-align: center;
 }
 .btn-image {
   min-height: 44px;

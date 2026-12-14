@@ -34,6 +34,8 @@ export function useProducts() {
         categoryId: p.category_id,
         vendorId: p.vendor_id ?? null,
         imageId: p.image_id ?? null,
+        promoBuy: p.promo_buy ?? null,
+        promoFree: p.promo_free ?? null,
         isActive: p.is_active,
         sortOrder: p.sort_order ?? 0,
         createdAt: Date.now(),
@@ -77,6 +79,8 @@ export function useProducts() {
           stock: data.stock ?? null, barcode: data.barcode ?? null,
           category_id: data.categoryId,
           vendor_id: data.vendorId ?? null,
+          promo_buy: data.promoBuy ?? null,
+          promo_free: data.promoFree ?? null,
           is_active: data.isActive ?? true,
           sort_order: data.sortOrder ?? 0,
         }),
@@ -102,6 +106,10 @@ export function useProducts() {
       if ('barcode' in data) body.barcode = data.barcode
       if (data.categoryId !== undefined) body.category_id = data.categoryId
       if ('vendorId' in data) body.vendor_id = data.vendorId ?? null
+      if ('promoBuy' in data) {
+        body.promo_buy = data.promoBuy ?? null
+        body.promo_free = data.promoFree ?? null
+      }
       if (data.isActive !== undefined) body.is_active = data.isActive
       if (data.sortOrder !== undefined) body.sort_order = data.sortOrder
       const res = await fetch(`/api/products/${id}`, {

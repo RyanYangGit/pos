@@ -5,12 +5,13 @@ import { formatCurrency } from '@/utils/format'
 import { authHeaders } from '@/utils/token'
 import { useVendors } from '@/composables/useVendors'
 
-interface Line { name: string; price: number; quantity: number; total: number }
+interface Line { name: string; price: number; quantity: number; free: number; total: number }
 interface VendorGroup {
   vendor_id: string | null
   vendor_name: string
   items: Line[]
   total_quantity: number
+  total_free: number
   total_amount: number
 }
 
@@ -66,9 +67,10 @@ async function exportExcel() {
       const rows: (string | number)[][] = [
         [`${g.vendor_name}　${monthLabel.value}銷售報表`],
         [],
-        ['品名', '價格', '數量', '總價'],
-        ...g.items.map(l => [l.name, l.price, l.quantity, l.total]),
-        ['合計', '', g.total_quantity, g.total_amount],
+        // The free column only appears when something was given away
+        ['品名', '價格', '數量', ...(g.total_free ? ['其中贈送'] : []), '總價'],
+        ...g.items.map(l => [l.name, l.price, l.quantity, ...(g.total_free ? [l.free] : []), l.total]),
+        ['合計', '', g.total_quantity, ...(g.total_free ? [g.total_free] : []), g.total_amount],
       ]
       const ws = XLSX.utils.aoa_to_sheet(rows)
       ws['!cols'] = [{ wch: 28 }, { wch: 8 }, { wch: 8 }, { wch: 10 }]
@@ -134,7 +136,7 @@ async function exportExcel() {
             <tr v-for="l in g.items" :key="`${l.name}|${l.price}`">
               <td class="text-start">{{ l.name }}</td>
               <td class="text-end num">{{ formatCurrency(l.price) }}</td>
-              <td class="text-end num">{{ l.quantity }}</td>
+              <td class="text-end num">{{ l.quantity }}<div v-if="l.free" class="free-note">含贈 {{ l.free }}</div></td>
               <td class="text-end num">{{ formatCurrency(l.total) }}</td>
             </tr>
           </tbody>
@@ -153,6 +155,11 @@ async function exportExcel() {
 </template>
 
 <style scoped>
+.free-note {
+  font-size: 0.6875rem;
+  color: #15803d;
+  white-space: nowrap;
+}
 .vendor-report {
   --c-primary: #1a1a2e;
   --c-accent: #e94560;

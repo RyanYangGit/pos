@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { ProductDoc } from '@/db/schemas/product'
 import { formatCurrency } from '@/utils/format'
+import { promoLabel } from '@/utils/promo'
 import ProductImage from '@/components/product/ProductImage.vue'
 
 defineProps<{
@@ -29,6 +30,7 @@ const emit = defineEmits<{
     <span class="fw-bold mt-1 product-price">
       {{ formatCurrency(product.price) }}
     </span>
+    <span v-if="promoLabel(product)" class="product-promo mt-1">{{ promoLabel(product) }}</span>
     <!-- Stock is informational only: goods on hand can always be sold, so it may go negative. -->
     <span
       v-if="product.stock !== null"
@@ -84,6 +86,14 @@ const emit = defineEmits<{
 .product-price {
   color: var(--c-accent);
   font-size: 1.125rem;
+}
+.product-promo {
+  padding: 0 8px;
+  border-radius: 4px;
+  background-color: #dcfce7;
+  color: #166534;
+  font-size: 0.75rem;
+  font-weight: 700;
 }
 .product-stock {
   font-size: 0.75rem;
