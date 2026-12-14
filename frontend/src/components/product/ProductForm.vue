@@ -1,12 +1,15 @@
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue'
+import { showFailToast } from 'vant'
 import { LOCALE } from '@/constants/locale'
+import { compressImage } from '@/utils/productImages'
+import ProductImage from './ProductImage.vue'
 
 interface CategoryLike { id: string; name: string }
 interface ProductLike {
   id: string; name: string; price: number; stock: number | null
   barcode: string | null; categoryId: string; isActive: boolean; sortOrder: number
-  imageDataUrl?: string | null
+  imageId?: string | null
   vendorId?: string | null
 }
 
@@ -28,10 +31,9 @@ const emit = defineEmits<{
     barcode: string | null
     categoryId: string
     vendorId: string | null
-    imageDataUrl: string | null
     isActive: boolean
     sortOrder: number
-  }]
+  }, image: Blob | null | undefined]  // undefined = unchanged, null = remove
   delete: []
 }>()
 
@@ -46,7 +48,32 @@ const isActive = ref(true)
 const isEditing = computed(() => !!props.product)
 const title = computed(() => isEditing.value ? LOCALE.editProduct : LOCALE.addProduct)
 
+// undefined = unchanged, null = remove
+const newImage = ref<Blob | null | undefined>(undefined)
+const previewUrl = ref<string | null>(null)
+const imageInputRef = ref<HTMLInputElement | null>(null)
+const hasImage = computed(() => !!previewUrl.value || (newImage.value === undefined && !!props.product?.imageId))
+
+function setImage(image: Blob | null | undefined) {
+  if (previewUrl.value) URL.revokeObjectURL(previewUrl.value)
+  newImage.value = image
+  previewUrl.value = image ? URL.createObjectURL(image) : null
+}
+
+async function handleImageChange(e: Event) {
+  const input = e.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file) return
+  try {
+    setImage(await compressImage(file))
+  } catch {
+    showFailToast('無法讀取這張圖片')
+  }
+}
+
 watch(() => props.show, (val) => {
+  setImage(undefined)
   if (val && props.product) {
     name.value = props.product.name
     price.value = String(props.product.price)
@@ -75,10 +102,9 @@ function handleSave() {
     barcode: barcode.value.trim() || null,
     categoryId: categoryId.value,
     vendorId: vendorId.value || null,
-    imageDataUrl: props.product?.imageDataUrl || null,
     isActive: isActive.value,
     sortOrder: props.product?.sortOrder || 0,
-  })
+  }, newImage.value)
   emit('update:show', false)
 }
 
@@ -105,6 +131,19 @@ function handleClose() {
       <h2 class="fs-5 fw-bold text-center mb-4">{{ title }}</h2>
 
       <div class="flex-grow-1 overflow-auto d-flex flex-column gap-3">
+        <div class="d-flex align-items-center gap-3 px-3">
+          <button type="button" class="image-box flex-shrink-0" aria-label="選擇商品圖片" @click="imageInputRef?.click()">
+            <img v-if="previewUrl" :src="previewUrl" alt="" />
+            <ProductImage v-else-if="hasImage && product?.imageId" :image-id="product.imageId" />
+            <van-icon v-else name="photograph" size="28" />
+          </button>
+          <div class="d-flex flex-column align-items-start gap-1">
+            <button type="button" class="btn-image" @click="imageInputRef?.click()">{{ hasImage ? '更換圖片' : '加入圖片' }}</button>
+            <button v-if="hasImage" type="button" class="btn-image btn-image--remove" @click="setImage(null)">移除圖片</button>
+          </div>
+          <input ref="imageInputRef" type="file" accept="image/*" class="d-none" @change="handleImageChange" />
+        </div>
+
         <van-field
           v-model="name"
           :label="LOCALE.productName"
@@ -210,6 +249,32 @@ function handleClose() {
 }
 .h-100 { height: 100%; }
 .outline-none { outline: none; }
+
+.image-box {
+  width: 96px;
+  height: 96px;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--c-border);
+  border-radius: var(--radius);
+  background: #fff;
+  color: var(--c-text-muted);
+}
+.image-box img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.btn-image {
+  min-height: 44px;
+  padding: 0 8px;
+  border: none;
+  background: none;
+  color: #2563eb;
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+.btn-image--remove { color: #dc3545; }
 
 .btn-accent {
   height: 56px;

@@ -25,6 +25,15 @@ export default defineConfig({
         globPatterns: ['**/*.{js,css,html,svg,png,ico}'],
         runtimeCaching: [
           {
+            // Picture ids are immutable. Own cache, so pictures never push product data out of api-cache.
+            urlPattern: ({ url }) => url.pathname.startsWith('/api/products/images/'),
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'product-images',
+              expiration: { maxEntries: 1000 },
+            },
+          },
+          {
             urlPattern: /^https:\/\/.*\/api\//,
             handler: 'NetworkFirst',
             options: {

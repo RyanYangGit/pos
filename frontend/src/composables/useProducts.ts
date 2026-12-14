@@ -3,6 +3,7 @@ import { getDatabase } from '@/db'
 import { authHeaders } from '@/utils/token'
 import type { ProductDoc } from '@/db/schemas/product'
 import { generateId } from '@/utils/id'
+import { compressImage, uploadProductImage } from '@/utils/productImages'
 
 export function useProducts() {
   const products = ref<ProductDoc[]>([])
@@ -24,23 +25,20 @@ export function useProducts() {
       if (!res.ok) return
       const data = await res.json()
       const db = getDatabase()
-      await db.products.find().remove()
-      for (const p of data) {
-        await db.products.insert({
-          id: p.id,
-          name: p.name,
-          price: p.price,
-          stock: p.stock,
-          barcode: p.barcode,
-          categoryId: p.category_id,
-          vendorId: p.vendor_id ?? null,
-          imageDataUrl: null,
-          isActive: p.is_active,
-          sortOrder: p.sort_order ?? 0,
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
-        })
-      }
+      await db.products.replaceAll(data.map((p: any) => ({
+        id: p.id,
+        name: p.name,
+        price: p.price,
+        stock: p.stock,
+        barcode: p.barcode,
+        categoryId: p.category_id,
+        vendorId: p.vendor_id ?? null,
+        imageId: p.image_id ?? null,
+        isActive: p.is_active,
+        sortOrder: p.sort_order ?? 0,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      })))
     } catch { /* offline — use local data */ }
   }
 
@@ -60,7 +58,8 @@ export function useProducts() {
     return products.value.filter(p => p.isActive && p.categoryId === categoryId)
   }
 
-  async function addProduct(data: Omit<ProductDoc, 'id' | 'createdAt' | 'updatedAt'>) {
+  /** Returns the server id, or null when the server did not save it. */
+  async function addProduct(data: Omit<ProductDoc, 'id' | 'createdAt' | 'updatedAt'>): Promise<string | null> {
     const db = getDatabase()
     const id = generateId()
     // Write local
@@ -82,11 +81,15 @@ export function useProducts() {
           sort_order: data.sortOrder ?? 0,
         }),
       })
-      if (res.ok) await pullFromServer()
-    } catch { /* offline */ }
+      if (!res.ok) return null
+      const saved = await res.json()
+      await pullFromServer()
+      return saved.id
+    } catch { return null /* offline */ }
   }
 
-  async function updateProduct(id: string, data: Partial<ProductDoc>) {
+  /** Returns whether the server saved the change. */
+  async function updateProduct(id: string, data: Partial<ProductDoc>): Promise<boolean> {
     const db = getDatabase()
     const doc = await db.products.findOne(id).exec()
     if (doc) await doc.patch({ ...data, updatedAt: Date.now() })
@@ -101,12 +104,13 @@ export function useProducts() {
       if ('vendorId' in data) body.vendor_id = data.vendorId ?? null
       if (data.isActive !== undefined) body.is_active = data.isActive
       if (data.sortOrder !== undefined) body.sort_order = data.sortOrder
-      await fetch(`/api/products/${id}`, {
+      const res = await fetch(`/api/products/${id}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
         body: JSON.stringify(body),
       })
-    } catch { /* offline */ }
+      return res.ok
+    } catch { return false /* offline */ }
   }
 
   async function deleteProduct(id: string) {
@@ -139,33 +143,57 @@ export function useProducts() {
     name: string; price: number; stock: number | null
     barcode: string | null; categoryId: string
     vendorId?: string  // set only when the row names a vendor
-  }>, fallbackVendorId: string | null = null) {
+    image?: Blob | null
+  }>, options: {
+    fallbackVendorId?: string | null
+    imagesOnlyForExisting?: boolean  // leave price, stock etc. of existing products alone
+    onProgress?: (done: number) => void
+  } = {}) {
     let created = 0
     let updated = 0
-    for (const row of rows) {
+    let images = 0
+    const failed: string[] = []       // product not saved
+    const failedImages: string[] = [] // product saved, picture not
+    for (const [i, row] of rows.entries()) {
       const existing = row.barcode
         ? products.value.find(p => p.barcode === row.barcode)
         : products.value.find(p => p.name === row.name)
-      if (existing) {
-        await updateProduct(existing.id, {
+      let id: string | null
+      if (existing && options.imagesOnlyForExisting) {
+        id = existing.id
+      } else if (existing) {
+        const ok = await updateProduct(existing.id, {
           name: row.name, price: row.price,
           stock: row.stock, barcode: row.barcode,
           ...(row.vendorId !== undefined ? { vendorId: row.vendorId } : {}),
         })
-        updated++
+        id = ok ? existing.id : null
+        if (ok) updated++
       } else {
-        await addProduct({
+        id = await addProduct({
           categoryId: row.categoryId,
-          vendorId: row.vendorId ?? fallbackVendorId,
+          vendorId: row.vendorId ?? options.fallbackVendorId ?? null,
           name: row.name, price: row.price,
           stock: row.stock, barcode: row.barcode,
-          imageDataUrl: null, isActive: true,
-          sortOrder: products.value.length + created,
+          isActive: true,
+          sortOrder: products.value.length,
         })
-        created++
+        if (id) created++
       }
+      if (!id) {
+        failed.push(row.name)
+      } else if (row.image) {
+        try {
+          await uploadProductImage(id, await compressImage(row.image))
+          images++
+        } catch {
+          failedImages.push(row.name)
+        }
+      }
+      options.onProgress?.(i + 1)
     }
-    return { created, updated }
+    await pullFromServer()
+    return { created, updated, images, failed, failedImages }
   }
 
   return { products, loadProducts: pullFromServer, getActiveProducts, findByBarcode, findByBarcodeSuffix, addProduct, updateProduct, deleteProduct, toggleProduct, importProducts }

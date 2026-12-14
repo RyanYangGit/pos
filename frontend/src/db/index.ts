@@ -96,6 +96,14 @@ function createCollection(name: string) {
         return Promise.resolve(wrapDoc(name, item))
       },
     }),
+    // Swap the whole collection in one write, so readers never see it half-filled
+    replaceAll: (docs: any[]) => {
+      const store = loadStore()
+      store[name] = docs
+      saveStore(store)
+      notify(name)
+      return Promise.resolve()
+    },
     insert: (doc: any) => {
       const store = loadStore()
       if (!store[name]) store[name] = []

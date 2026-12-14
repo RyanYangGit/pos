@@ -3,6 +3,7 @@ import { LOCALE } from '@/constants/locale'
 import { formatCurrency } from '@/utils/format'
 import type { ProductDoc } from '@/db/schemas/product'
 import type { CategoryDoc } from '@/db/schemas/category'
+import ProductImage from './ProductImage.vue'
 
 defineProps<{
   products: ProductDoc[]
@@ -31,7 +32,8 @@ function getCategoryName(categoryId: string, categories: CategoryDoc[]): string 
         @click="emit('edit', product)"
       >
         <div class="product-icon flex-shrink-0 d-flex align-items-center justify-content-center">
-          {{ product.imageDataUrl ? '🖼' : '📦' }}
+          <ProductImage v-if="product.imageId" :image-id="product.imageId" />
+          <template v-else>📦</template>
         </div>
         <div class="flex-grow-1 min-w-0">
           <div class="small fw-medium text-primary text-truncate">{{ product.name }}</div>
@@ -101,6 +103,7 @@ function getCategoryName(categoryId: string, categories: CategoryDoc[]): string 
   border-radius: var(--radius-sm);
   background-color: var(--c-surface);
   font-size: 1.125rem;
+  overflow: hidden;
 }
 .vendor-tag {
   display: inline-block;

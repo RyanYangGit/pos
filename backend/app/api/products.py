@@ -2,13 +2,14 @@ import uuid
 import time
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
 from app.models.product import Product
+from app.models.product_image import ProductImage
 from app.models.user import User
 from app.models.vendor import Vendor
 from app.auth.jwt import get_current_user
@@ -55,6 +56,7 @@ class ProductResponse(BaseModel):
     barcode: Optional[str]
     category_id: str
     vendor_id: Optional[str] = None
+    image_id: Optional[str] = None
     is_active: bool
     sort_order: int
     company_id: str
@@ -63,7 +65,7 @@ class ProductResponse(BaseModel):
 def _resp(r: Product) -> ProductResponse:
     return ProductResponse(
         id=r.id, name=r.name, price=r.price, stock=r.stock, barcode=r.barcode,
-        category_id=r.category_id, vendor_id=r.vendor_id, is_active=r.is_active,
+        category_id=r.category_id, vendor_id=r.vendor_id, image_id=r.image_id, is_active=r.is_active,
         sort_order=r.sort_order, company_id=r.exhibition_id,
     )
 
@@ -167,3 +169,88 @@ async def delete_product(
     await db.delete(prod)
     await db.commit()
     return {"ok": True}
+
+
+# --- Images ---
+# Clients shrink pictures before uploading, so a large body is a mistake rather than a real photo.
+MAX_IMAGE_BYTES = 1024 * 1024
+
+
+def _sniff_image_type(data: bytes) -> Optional[str]:
+    if data.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    return None
+
+
+async def _get_owned_product(db: AsyncSession, product_id: str, user: User) -> Product:
+    prod = await db.get(Product, product_id)
+    if not prod:
+        raise HTTPException(status_code=404, detail="商品不存在")
+    if user.role != "super_admin" and prod.exhibition_id != user.company_id:
+        raise HTTPException(status_code=403, detail="權限不足")
+    return prod
+
+
+@router.get("/images/{image_id}")
+async def get_product_image(
+    image_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    image = await db.get(ProductImage, image_id)
+    if not image or (current_user.role != "super_admin" and image.company_id != current_user.company_id):
+        raise HTTPException(status_code=404, detail="圖片不存在")
+    return Response(
+        content=image.data,
+        media_type=image.content_type,
+        headers={"Cache-Control": "private, max-age=31536000, immutable", "X-Content-Type-Options": "nosniff"},
+    )
+
+
+@router.put("/{product_id}/image", response_model=ProductResponse)
+async def set_product_image(
+    product_id: str,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Replace the product's picture. The request body is the raw image file."""
+    prod = await _get_owned_product(db, product_id, current_user)
+    data = bytearray()
+    async for chunk in request.stream():
+        data += chunk
+        if len(data) > MAX_IMAGE_BYTES:
+            raise HTTPException(status_code=413, detail="圖片太大")
+    content_type = _sniff_image_type(bytes(data))
+    if not content_type:
+        raise HTTPException(status_code=400, detail="只支援 JPG、PNG、WebP 圖片")
+
+    now = int(time.time() * 1000)
+    image = ProductImage(
+        id=str(uuid.uuid4()), product_id=prod.id, company_id=prod.exhibition_id,
+        content_type=content_type, data=bytes(data), created_at=now,
+    )
+    await db.execute(delete(ProductImage).where(ProductImage.product_id == prod.id))
+    db.add(image)
+    prod.image_id = image.id
+    prod.updated_at = now
+    await db.commit()
+    return _resp(prod)
+
+
+@router.delete("/{product_id}/image", response_model=ProductResponse)
+async def delete_product_image(
+    product_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    prod = await _get_owned_product(db, product_id, current_user)
+    await db.execute(delete(ProductImage).where(ProductImage.product_id == prod.id))
+    prod.image_id = None
+    prod.updated_at = int(time.time() * 1000)
+    await db.commit()
+    return _resp(prod)

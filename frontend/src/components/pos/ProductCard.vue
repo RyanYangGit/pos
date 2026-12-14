@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { ProductDoc } from '@/db/schemas/product'
 import { formatCurrency } from '@/utils/format'
+import ProductImage from '@/components/product/ProductImage.vue'
 
 defineProps<{
   product: ProductDoc
@@ -16,6 +17,9 @@ const emit = defineEmits<{
     class="btn d-flex flex-column align-items-center justify-content-center border rounded p-3 product-card"
     @click="emit('tap', product)"
   >
+    <span v-if="product.imageId" class="product-photo mb-2">
+      <ProductImage :image-id="product.imageId" />
+    </span>
     <span class="small text-center product-name">
       {{ product.name }}
     </span>
@@ -48,6 +52,11 @@ const emit = defineEmits<{
 .product-card:hover,
 .product-card:active {
   background-color: #fff;
+}
+/* height is fixed so cards do not jump while pictures load */
+.product-photo {
+  width: 100%;
+  height: 88px;
 }
 .product-name {
   color: var(--c-text);

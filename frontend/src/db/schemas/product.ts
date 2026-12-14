@@ -8,7 +8,7 @@ export interface ProductDoc {
   price: number
   stock: number | null
   barcode: string | null
-  imageDataUrl: string | null
+  imageId?: string | null  // server picture id; bytes are fetched on demand, never stored here
   isActive: boolean
   sortOrder: number
   createdAt: number
@@ -27,7 +27,7 @@ export const productSchema: RxJsonSchema<ProductDoc> = {
     price: { type: 'number', multipleOf: 1, minimum: 0, maximum: 9999999 },
     stock: { type: ['number', 'null'] },
     barcode: { type: ['string', 'null'] },
-    imageDataUrl: { type: ['string', 'null'] },
+    imageId: { type: ['string', 'null'] },
     isActive: { type: 'boolean' },
     sortOrder: { type: 'number', multipleOf: 1, minimum: 0, maximum: 10000 },
     createdAt: { type: 'number', multipleOf: 1, minimum: 0, maximum: 99999999999999 },

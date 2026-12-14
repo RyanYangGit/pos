@@ -1,12 +1,14 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue'
-import { showConfirmDialog, showSuccessToast, showFailToast } from 'vant'
+import { ref, shallowRef, computed, onUnmounted } from 'vue'
+import { showConfirmDialog, showDialog, showSuccessToast, showFailToast } from 'vant'
 import { LOCALE } from '@/constants/locale'
 import { useCategories } from '@/composables/useCategories'
 import { useProducts } from '@/composables/useProducts'
 import { useVendors } from '@/composables/useVendors'
 import { useAuth } from '@/composables/useAuth'
 import { authHeaders } from '@/utils/token'
+import { parseProductExcel, SAMPLE_PRODUCT_NAME, type ImportRow } from '@/utils/productExcel'
+import { uploadProductImage, removeProductImage } from '@/utils/productImages'
 import type { ProductDoc } from '@/db/schemas/product'
 import ProductList from '@/components/product/ProductList.vue'
 import ProductForm from '@/components/product/ProductForm.vue'
@@ -14,7 +16,7 @@ import ProductForm from '@/components/product/ProductForm.vue'
 const { userRole } = useAuth()
 const isAdmin = computed(() => userRole.value === 'admin' || userRole.value === 'super_admin')
 const { categories, addCategory, updateCategory, deleteCategory } = useCategories()
-const { products, addProduct, updateProduct, deleteProduct, toggleProduct, importProducts } = useProducts()
+const { products, loadProducts, addProduct, updateProduct, deleteProduct, toggleProduct, importProducts } = useProducts()
 const { vendors, addVendor, renameVendor, deleteVendor } = useVendors()
 const vendorNames = computed<Record<string, string>>(() =>
   Object.fromEntries(vendors.value.map(v => [v.id, v.name]))
@@ -36,17 +38,13 @@ async function logProductChange(productId: string, productName: string, action: 
 }
 
 // --- Excel Import ---
-interface ImportRow {
-  name: string
-  price: number
-  stock: number | null
-  barcode: string | null
-  category: string | null
-  vendor: string | null
-}
-
 const showImportDialog = ref(false)
-const importRows = ref<ImportRow[]>([])
+const importRows = shallowRef<ImportRow[]>([])
+const importPreviews = shallowRef<(string | null)[]>([])
+const importWarnings = ref<string[]>([])
+const importProgress = ref(0)
+const imagesOnly = ref(false)
+const importImageCount = computed(() => importRows.value.filter(r => r.image).length)
 const importCategoryId = ref('')
 const importVendorId = ref('')
 const importLoading = ref(false)
@@ -56,84 +54,45 @@ function triggerImport() {
   fileInputRef.value?.click()
 }
 
-function handleFileChange(e: Event) {
+async function handleFileChange(e: Event) {
   const file = (e.target as HTMLInputElement).files?.[0]
   if (!fileInputRef.value) return
   fileInputRef.value.value = ''
   if (!file) return
 
-  const reader = new FileReader()
-  reader.onload = async (ev) => {
-    try {
-      const XLSX = await import('xlsx')
-      const data = new Uint8Array(ev.target!.result as ArrayBuffer)
-      const wb = XLSX.read(data, { type: 'array' })
-      const ws = wb.Sheets[wb.SheetNames[0]!]!
-      const rows: any[] = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' })
-
-      if (rows.length < 2) {
-        showFailToast('Excel 無資料')
-        return
-      }
-
-      // Find column indexes by header names
-      const header = rows[0].map((h: any) => String(h).trim())
-      const colIdx = {
-        name: header.findIndex((h: string) => h.includes('品名')),
-        price: header.findIndex((h: string) => h.includes('價格')),
-        stock: header.findIndex((h: string) => h.includes('庫存')),
-        barcode: header.findIndex((h: string) => h.includes('條碼')),
-        category: header.findIndex((h: string) => h.includes('分類')),
-        vendor: header.findIndex((h: string) => h.includes('廠商')),
-      }
-
-      if (colIdx.name < 0 || colIdx.price < 0) {
-        showFailToast('找不到「品名」或「價格」欄位')
-        return
-      }
-
-      const parsed: ImportRow[] = []
-      for (let i = 1; i < rows.length; i++) {
-        const row = rows[i]
-        const name = String(row[colIdx.name] ?? '').trim()
-        if (!name) continue
-        const price = Math.round(Number(row[colIdx.price]) || 0)
-        const stockVal = colIdx.stock >= 0 ? row[colIdx.stock] : ''
-        const stock = (stockVal === '' || stockVal === null || stockVal === undefined)
-          ? null
-          : Number(stockVal) || null
-        const barcode = colIdx.barcode >= 0 && row[colIdx.barcode]
-          ? String(row[colIdx.barcode]).trim() || null
-          : null
-        const category = colIdx.category >= 0 && row[colIdx.category]
-          ? String(row[colIdx.category]).trim() || null
-          : null
-        const vendor = colIdx.vendor >= 0 && row[colIdx.vendor]
-          ? String(row[colIdx.vendor]).trim() || null
-          : null
-        parsed.push({ name, price, stock, barcode, category, vendor })
-      }
-
-      if (parsed.length === 0) {
-        showFailToast('沒有可匯入的資料')
-        return
-      }
-
-      importRows.value = parsed
-      // Auto-create "未分類" if no categories exist
-      if (categories.value.length === 0) {
-        await addCategory('未分類')
-        // addCategory already reloads categories
-      }
-      importCategoryId.value = categories.value[0]?.id ?? ''
-      importVendorId.value = vendors.value.length === 1 ? vendors.value[0]!.id : ''
-      showImportDialog.value = true
-    } catch {
-      showFailToast('讀取 Excel 失敗')
-    }
+  let parsed
+  try {
+    parsed = await parseProductExcel(new Uint8Array(await file.arrayBuffer()))
+  } catch (err: any) {
+    console.error('[Excel Parse Error]', err)
+    showFailToast(err?.message || '讀取 Excel 失敗')
+    return
   }
-  reader.readAsArrayBuffer(file)
+  if (parsed.rows.length === 0) {
+    showDialog({ title: '沒有可匯入的資料', message: parsed.warnings.join('\n') || '除了範例商品以外，沒有其他商品' })
+    return
+  }
+
+  setImportRows(parsed.rows)
+  importWarnings.value = parsed.warnings
+  importProgress.value = 0
+  imagesOnly.value = false
+  // Auto-create "未分類" if no categories exist
+  if (categories.value.length === 0) {
+    await addCategory('未分類')
+    // addCategory already reloads categories
+  }
+  importCategoryId.value = categories.value[0]?.id ?? ''
+  importVendorId.value = vendors.value.length === 1 ? vendors.value[0]!.id : ''
+  showImportDialog.value = true
 }
+
+function setImportRows(rows: ImportRow[]) {
+  for (const url of importPreviews.value) if (url) URL.revokeObjectURL(url)
+  importRows.value = rows
+  importPreviews.value = rows.map(r => (r.image ? URL.createObjectURL(r.image) : null))
+}
+onUnmounted(() => setImportRows([]))
 
 async function handleConfirmImport() {
   importLoading.value = true
@@ -190,16 +149,32 @@ async function handleConfirmImport() {
 
     // Map rows with per-row category and vendor. Existing products keep their vendor
     // unless the row names one explicitly.
-    const { created, updated } = await importProducts(
+    const { created, updated, images, failed, failedImages } = await importProducts(
       importRows.value.map(r => ({
         ...r,
         categoryId: (r.category && categoryMap.get(r.category)) || importCategoryId.value,
         vendorId: r.vendor ? vendorMap.get(r.vendor)! : undefined,
       })),
-      fallbackVendorId,
+      {
+        fallbackVendorId,
+        imagesOnlyForExisting: imagesOnly.value,
+        onProgress: (done) => { importProgress.value = done },
+      },
     )
     showImportDialog.value = false
-    showSuccessToast(`新增 ${created} 筆，更新 ${updated} 筆`)
+    const summary = `新增 ${created} 筆，更新 ${updated} 筆，圖片 ${images} 張`
+    if (failed.length || failedImages.length) {
+      showDialog({
+        title: '部分資料沒有匯入',
+        message: [
+          summary,
+          failed.length ? `商品沒有存進去：${failed.join('、')}` : '',
+          failedImages.length ? `圖片沒有存進去：${failedImages.join('、')}` : '',
+        ].filter(Boolean).join('\n'),
+      })
+    } else {
+      showSuccessToast(summary)
+    }
   } catch (err: any) {
     console.error('[Import Error]', err)
     showFailToast('匯入失敗: ' + (err?.message || String(err)))
@@ -243,8 +218,9 @@ function handleEditProduct(product: ProductDoc) {
 async function handleSaveProduct(data: {
   name: string; price: number; stock: number | null;
   barcode: string | null; categoryId: string; vendorId: string | null;
-  imageDataUrl: string | null; isActive: boolean; sortOrder: number;
-}) {
+  isActive: boolean; sortOrder: number;
+}, image: Blob | null | undefined) {
+  let savedId: string | null
   if (editingProduct.value) {
     const old = editingProduct.value
     const changes: Record<string, { from: any; to: any }> = {}
@@ -261,17 +237,31 @@ async function handleSaveProduct(data: {
     if (data.isActive !== old.isActive) changes.isActive = { from: old.isActive, to: data.isActive }
     if (data.name !== old.name) changes.name = { from: old.name, to: data.name }
 
-    await updateProduct(editingProduct.value.id, data)
+    if (image !== undefined) changes.image = { from: old.imageId ?? null, to: image ? '新圖片' : null }
+
+    await updateProduct(old.id, data)
+    savedId = old.id
 
     if (Object.keys(changes).length > 0) {
       await logProductChange(old.id, old.name, 'update', changes)
     }
   } else {
-    await addProduct({
+    savedId = await addProduct({
       ...data,
       sortOrder: products.value.length,
     })
     await logProductChange('', data.name, 'create', { name: data.name, price: data.price })
+  }
+  if (image !== undefined) {
+    try {
+      if (!savedId) throw new Error('商品尚未存到伺服器')
+      if (image) await uploadProductImage(savedId, image)
+      else await removeProductImage(savedId)
+      await loadProducts()
+    } catch (err: any) {
+      showFailToast(`圖片沒有儲存：${err?.message || '請檢查網路'}`)
+      return
+    }
   }
   showSuccessToast('已儲存')
 }
@@ -302,9 +292,9 @@ async function downloadTemplate() {
   const XLSX = await import('xlsx')
   const ws = XLSX.utils.aoa_to_sheet([
     ['品名', '價格', '庫存', '條碼', '分類', '廠商'],
-    ['範例商品', 100, 10, '4710000000001', '飲料', vendors.value[0]?.name ?? '布漾'],
+    [`${SAMPLE_PRODUCT_NAME}（這列不會匯入）`, 100, 10, '0000000000000', '飲料', vendors.value[0]?.name ?? '布漾'],
   ])
-  ws['!cols'] = [{ wch: 20 }, { wch: 8 }, { wch: 8 }, { wch: 16 }, { wch: 12 }, { wch: 12 }]
+  ws['!cols'] = [{ wch: 30 }, { wch: 8 }, { wch: 8 }, { wch: 16 }, { wch: 12 }, { wch: 12 }]
   const wb = XLSX.utils.book_new()
   XLSX.utils.book_append_sheet(wb, ws, '商品匯入範本')
   XLSX.writeFile(wb, '商品匯入範本.xlsx')
@@ -516,7 +506,16 @@ async function handleDeleteCategory(id: string) {
       :style="{ maxHeight: '80%' }"
     >
       <div class="import-dialog px-3 pt-4 pb-4 d-flex flex-column gap-3">
-        <h2 class="fs-6 fw-bold text-primary">匯入商品 ({{ importRows.length }} 筆)</h2>
+        <h2 class="fs-6 fw-bold text-primary">匯入商品 ({{ importRows.length }} 筆<template v-if="importImageCount">，{{ importImageCount }} 張圖片</template>)</h2>
+
+        <ul v-if="importWarnings.length" class="import-warnings small mb-0">
+          <li v-for="w in importWarnings" :key="w">{{ w }}</li>
+        </ul>
+
+        <label v-if="importImageCount" class="d-flex align-items-center gap-2 small">
+          <input v-model="imagesOnly" type="checkbox" class="images-only-check" />
+          已有的商品只補圖片，不改價格、庫存和廠商
+        </label>
 
         <!-- Fallback category selector (for rows without category) -->
         <div>
@@ -556,10 +555,16 @@ async function handleDeleteCategory(id: string) {
             class="d-flex align-items-center gap-2 px-3 py-2 small"
             :class="{ 'border-top': i > 0 }"
           >
-            <span class="flex-grow-1 fw-medium text-primary text-truncate">{{ row.name }}</span>
-            <span v-if="row.vendor" class="extra-small text-muted flex-shrink-0">{{ row.vendor }}</span>
-            <span v-if="row.category" class="extra-small text-muted flex-shrink-0">{{ row.category }}</span>
-            <span v-if="row.barcode" class="extra-small text-muted font-monospace flex-shrink-0">{{ row.barcode }}</span>
+            <img v-if="importPreviews[i]" :src="importPreviews[i]!" alt="" class="import-thumb flex-shrink-0" />
+            <span v-else-if="importImageCount" class="import-thumb flex-shrink-0" />
+            <div class="flex-grow-1 import-info">
+              <div class="fw-medium text-primary">{{ row.name }}</div>
+              <div class="d-flex flex-wrap column-gap-2 extra-small text-muted">
+                <span v-if="row.vendor">{{ row.vendor }}</span>
+                <span v-if="row.category">{{ row.category }}</span>
+                <span v-if="row.barcode" class="font-monospace">{{ row.barcode }}</span>
+              </div>
+            </div>
             <span class="text-primary flex-shrink-0">NT${{ row.price }}</span>
             <span class="text-muted flex-shrink-0" style="width: 40px; text-align: right;">
               {{ row.stock === null ? '不限' : row.stock }}
@@ -568,7 +573,7 @@ async function handleDeleteCategory(id: string) {
         </div>
 
         <div class="extra-small text-muted">
-          已有相同條碼的商品會自動更新；無條碼則依品名比對。Excel 有「分類」「廠商」欄位會自動建立。已有商品只有在該列填了廠商時才會改廠商。
+          已有相同條碼的商品會自動更新；無條碼則依品名比對。Excel 有「分類」「廠商」欄位會自動建立。已有商品只有在該列填了廠商時才會改廠商。圖片請放在商品那一列上，每列一張。
         </div>
 
         <div class="d-flex gap-3">
@@ -583,7 +588,7 @@ async function handleDeleteCategory(id: string) {
             :disabled="importLoading"
             @click="handleConfirmImport"
           >
-            {{ importLoading ? '匯入中...' : '確認匯入' }}
+            {{ importLoading ? `匯入中 ${importProgress}/${importRows.length}` : '確認匯入' }}
           </button>
         </div>
       </div>
@@ -719,6 +724,25 @@ async function handleDeleteCategory(id: string) {
 
 .import-preview {
   max-height: 240px;
+}
+.import-info {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.import-thumb {
+  width: 40px;
+  height: 40px;
+  object-fit: contain;
+}
+.import-warnings {
+  padding: 8px 12px 8px 28px;
+  border-radius: var(--radius-sm);
+  background-color: #fffbeb;
+  color: #92400e;
+}
+.images-only-check {
+  width: 20px;
+  height: 20px;
 }
 
 .cat-chip {

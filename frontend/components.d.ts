@@ -25,6 +25,7 @@ declare module 'vue' {
     ProductCard: typeof import('./src/components/pos/ProductCard.vue')['default']
     ProductForm: typeof import('./src/components/product/ProductForm.vue')['default']
     ProductGrid: typeof import('./src/components/pos/ProductGrid.vue')['default']
+    ProductImage: typeof import('./src/components/product/ProductImage.vue')['default']
     ProductList: typeof import('./src/components/product/ProductList.vue')['default']
     RouterLink: typeof import('vue-router')['RouterLink']
     RouterView: typeof import('vue-router')['RouterView']
