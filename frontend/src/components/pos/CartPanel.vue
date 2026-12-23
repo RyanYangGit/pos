@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch, nextTick } from 'vue'
+import { ref, computed, watch, nextTick } from 'vue'
 import { LOCALE } from '@/constants/locale'
 import { PAYMENT_METHODS, type PaymentMethod } from '@/constants/payment'
 import type { CartItem as CartItemType } from '@/composables/useCart'
@@ -28,16 +28,33 @@ const emit = defineEmits<{
   remove: [productId: string]
   setQuantity: [productId: string, quantity: number]
   clear: []
-  confirm: [paymentMethod: PaymentMethod, note: string]
+  confirm: [paymentMethod: PaymentMethod, note: string, change: number]
 }>()
 
 const selectedPayment = ref<PaymentMethod>('cash')
 const note = ref('')
 const loading = ref(false)
 
+// Cash received is only a change calculator; checkout works without it
+const received = ref<number | null>(null)
+const change = computed(() =>
+  selectedPayment.value === 'cash' && received.value !== null ? received.value - props.totalAmount : null
+)
+// Exact amount, then the next round 100 / 500 / 1000 a customer would hand over
+const cashOptions = computed(() => {
+  const total = props.totalAmount
+  const rounded = [100, 500, 1000].map(n => Math.ceil(total / n) * n)
+  return [...new Set([total, ...rounded])].sort((a, b) => a - b)
+})
+function setReceived(e: Event) {
+  const digits = (e.target as HTMLInputElement).value.replace(/\D/g, '')
+  received.value = digits ? Number(digits) : null
+}
+watch(() => props.items.length, (n) => { if (n === 0) received.value = null })
+
 async function handleConfirm() {
   loading.value = true
-  emit('confirm', selectedPayment.value, note.value)
+  emit('confirm', selectedPayment.value, note.value, Math.max(0, change.value ?? 0))
   setTimeout(() => {
     loading.value = false
     note.value = ''
@@ -99,6 +116,36 @@ async function handleConfirm() {
             <span>{{ method.icon }}</span>
             <span>{{ method.label }}</span>
           </button>
+        </div>
+      </div>
+
+      <!-- Cash received → change -->
+      <div v-if="items.length > 0 && selectedPayment === 'cash'" class="mb-3">
+        <div class="d-flex gap-2">
+          <button
+            v-for="amount in cashOptions"
+            :key="amount"
+            class="btn flex-fill cash-option"
+            :class="received === amount ? 'payment-active' : 'payment-inactive'"
+            @click="received = received === amount ? null : amount"
+          >
+            {{ amount === totalAmount ? '剛好' : amount }}
+          </button>
+          <input
+            :value="received ?? ''"
+            type="text"
+            inputmode="numeric"
+            placeholder="實收"
+            aria-label="實收金額"
+            class="form-control note-input cash-input"
+            @input="setReceived"
+          />
+        </div>
+        <div v-if="change !== null" class="d-flex justify-content-between align-items-center mt-2 change-row">
+          <span class="fw-medium">{{ change < 0 ? '還差' : '找零' }}</span>
+          <span class="fw-bold change-amount" :class="{ 'change-short': change < 0 }">
+            {{ formatCurrency(Math.abs(change)) }}
+          </span>
         </div>
       </div>
 
@@ -174,6 +221,28 @@ async function handleConfirm() {
   background-color: #fff;
   color: var(--c-text);
   border-color: var(--c-border);
+}
+.cash-option {
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 4px;
+  border-width: 2px;
+  border-style: solid;
+  border-radius: 8px;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+.cash-input.cash-input {
+  flex: 1 1 0;
+  min-width: 56px;
+  height: 44px;
+}
+.change-amount {
+  font-size: 1.5rem;
+  color: #166534;
+}
+.change-short {
+  color: var(--c-accent);
 }
 .note-input {
   height: 40px;

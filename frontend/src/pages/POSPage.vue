@@ -124,7 +124,11 @@ onUnmounted(() => {
 
 function handleProductTap(product: ProductDoc) {
   if (searchText.value) addFromSearch(product)
-  else addItem(product)
+  else showGiftToast(addItem(product))
+}
+
+function showGiftToast(gifts: number) {
+  if (gifts > 0) showSuccessToast(`已自動加入贈品 ${gifts} 個\n不用再掃贈品`)
 }
 
 function handleCategorySelect(id: string | null) {
@@ -134,7 +138,7 @@ function handleCategorySelect(id: string | null) {
 
 function handleIncrement(productId: string) {
   const item = items.value.find(i => i.productId === productId)
-  if (item) updateQuantity(productId, item.quantity + 1)
+  if (item) showGiftToast(updateQuantity(productId, item.quantity + 1))
 }
 
 function handleDecrement(productId: string) {
@@ -142,7 +146,10 @@ function handleDecrement(productId: string) {
   if (item) updateQuantity(productId, item.quantity - 1)
 }
 
-async function handleConfirmCheckout(paymentMethod: PaymentMethod, note: string) {
+let checkingOut = false // a second tap must never create a second order
+
+async function handleConfirmCheckout(paymentMethod: PaymentMethod, note: string, change: number) {
+  if (checkingOut || items.value.length === 0) return
   // LINE Pay: show confirmation modal instead of immediately creating order
   if (paymentMethod === 'line_pay') {
     linePayPendingNote.value = note
@@ -151,18 +158,24 @@ async function handleConfirmCheckout(paymentMethod: PaymentMethod, note: string)
     return
   }
 
+  checkingOut = true
   try {
     await createOrder(getItems(), totalAmount.value, paymentMethod, note)
     clearCart()
     showCartSheet.value = false
-    showSuccessToast(LOCALE.checkoutSuccess)
+    if (change > 0) showSuccessToast({ message: `${LOCALE.checkoutSuccess}\n找零 ${formatCurrency(change)}`, duration: 5000 })
+    else showSuccessToast(LOCALE.checkoutSuccess)
   } catch (e: any) {
     console.error('Checkout error:', e)
     showFailToast('結帳失敗: ' + (e?.message || '未知錯誤'))
+  } finally {
+    checkingOut = false
   }
 }
 
 async function handleLinePayConfirmed() {
+  if (checkingOut || items.value.length === 0) return
+  checkingOut = true
   try {
     await createOrder(getItems(), totalAmount.value, 'line_pay', linePayPendingNote.value)
     clearCart()
@@ -171,6 +184,8 @@ async function handleLinePayConfirmed() {
   } catch (e: any) {
     console.error('LINE Pay checkout error:', e)
     showFailToast('結帳失敗: ' + (e?.message || '未知錯誤'))
+  } finally {
+    checkingOut = false
   }
 }
 
@@ -183,8 +198,9 @@ function handleLinePayCancelled() {
 // --- Barcode ---
 
 function addFromSearch(product: ProductDoc) {
-  addItem(product)
-  showSuccessToast(`${product.name} ${LOCALE.barcodeAdded}`)
+  const gifts = addItem(product)
+  if (gifts > 0) showGiftToast(gifts)
+  else showSuccessToast(`${product.name} ${LOCALE.barcodeAdded}`)
   barcodeInput.value = ''
 }
 

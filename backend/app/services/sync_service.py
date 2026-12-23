@@ -1,6 +1,7 @@
+import time
 import uuid
 
-from sqlalchemy import select, and_
+from sqlalchemy import select, update, and_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.category import Category
@@ -211,6 +212,19 @@ async def push_orders(
                 vendor_name=vendor_name,
             )
             db.add(new_item)
+
+            # Same transaction as the order, and known orders are skipped above, so a retried
+            # upload deducts exactly once. Older app versions send stock themselves (no flag).
+            if doc.get("deductStock") and product_id:
+                await db.execute(
+                    update(Product)
+                    .where(
+                        Product.id == product_id,
+                        Product.exhibition_id == exhibition_id,
+                        Product.stock.is_not(None),
+                    )
+                    .values(stock=Product.stock - item.get("quantity", 0), updated_at=int(time.time() * 1000))
+                )
 
     await db.commit()
     return conflicts

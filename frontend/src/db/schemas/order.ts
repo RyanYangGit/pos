@@ -22,6 +22,7 @@ export interface OrderDoc {
   createdAt: number
   syncedAt: number | null
   cancelledAt: number | null
+  deductStock?: boolean  // the server takes the items off stock when this order is uploaded
 }
 
 export const orderSchema: RxJsonSchema<OrderDoc> = {
@@ -55,6 +56,7 @@ export const orderSchema: RxJsonSchema<OrderDoc> = {
     createdAt: { type: 'number', multipleOf: 1, minimum: 0, maximum: 99999999999999 },
     syncedAt: { type: ['number', 'null'] },
     cancelledAt: { type: ['number', 'null'] },
+    deductStock: { type: 'boolean' },
   },
   required: ['id', 'orderNumber', 'items', 'totalAmount', 'paymentMethod', 'deviceId', 'createdAt'],
   indexes: ['createdAt', 'orderNumber'],

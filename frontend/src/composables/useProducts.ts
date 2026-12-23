@@ -2,6 +2,7 @@ import { ref, onMounted, onUnmounted } from 'vue'
 import { getDatabase } from '@/db'
 import { authHeaders } from '@/utils/token'
 import type { ProductDoc } from '@/db/schemas/product'
+import type { OrderDoc } from '@/db/schemas/order'
 import { generateId } from '@/utils/id'
 import { compressImage, uploadProductImage } from '@/utils/productImages'
 
@@ -25,11 +26,17 @@ export function useProducts() {
       if (!res.ok) return
       const data = await res.json()
       const db = getDatabase()
+      // The server has not deducted sales that are still waiting to upload
+      const waiting = new Map<string, number>()
+      for (const o of (await db.orders.find().exec()) as OrderDoc[]) {
+        if (o.syncedAt || !o.deductStock) continue
+        for (const i of o.items) waiting.set(i.productId, (waiting.get(i.productId) ?? 0) + i.quantity)
+      }
       await db.products.replaceAll(data.map((p: any) => ({
         id: p.id,
         name: p.name,
         price: p.price,
-        stock: p.stock,
+        stock: p.stock === null ? null : p.stock - (waiting.get(p.id) ?? 0),
         barcode: p.barcode,
         categoryId: p.category_id,
         vendorId: p.vendor_id ?? null,

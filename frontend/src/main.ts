@@ -7,6 +7,7 @@ import router, { installAuthGuard } from './router'
 import { initDatabase } from './db'
 import { useAuth } from './composables/useAuth'
 import './styles/index.css'
+import 'vant/es/toast/style' // showToast() is called from code, so the resolver does not add its CSS
 
 Locale.use('zh-TW', zhTW)
 

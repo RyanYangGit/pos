@@ -7,6 +7,69 @@ import type { PaymentMethod } from '@/constants/payment'
 import { generateId, generateOrderNumber } from '@/utils/id'
 import { todayDateKey } from '@/utils/format'
 
+const UPLOAD_TIMEOUT_MS = 15_000
+let pushing: Promise<void> | null = null
+let pushAgain = false
+
+/** Uploads orders the server does not have yet. Only one upload runs at a time across all pages. */
+function pushUnsyncedOrders(): Promise<void> {
+  if (pushing) {
+    pushAgain = true // pick up orders saved after the current run read the list
+    return pushing
+  }
+  pushing = (async () => {
+    do {
+      pushAgain = false
+      await pushOnce()
+    } while (pushAgain)
+  })().finally(() => { pushing = null })
+  return pushing
+}
+
+// One at a time so one failure doesn't block the rest
+async function pushOnce() {
+  const db = getDatabase()
+  const docs = await db.orders.find().exec()
+  const unsynced = docs.map((d: any) => d.toJSON() as OrderDoc).filter((o: OrderDoc) => !o.syncedAt) as OrderDoc[]
+  for (const order of unsynced) {
+    try {
+      const res = await fetch('/api/sync/orders/push', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
+        signal: AbortSignal.timeout?.(UPLOAD_TIMEOUT_MS), // missing before iOS 16
+        body: JSON.stringify({
+          changeRows: [{
+            newDocumentState: {
+              id: order.id,
+              orderNumber: order.orderNumber,
+              items: order.items.map(i => ({
+                productId: i.productId,
+                productName: i.productName,
+                unitPrice: i.unitPrice,
+                quantity: i.quantity,
+                subtotal: i.subtotal,
+                vendorId: i.vendorId ?? null,
+                vendorName: i.vendorName ?? null,
+              })),
+              totalAmount: order.totalAmount,
+              paymentMethod: order.paymentMethod,
+              note: order.note,
+              deviceId: order.deviceId,
+              createdAt: order.createdAt,
+              deductStock: order.deductStock ?? false,
+            },
+            assumedMasterState: null,
+          }],
+        }),
+      })
+      if (res.ok) {
+        const doc = await db.orders.findOne(order.id).exec()
+        if (doc) await doc.patch({ syncedAt: Date.now() })
+      }
+    } catch { /* offline — try again next cycle */ }
+  }
+}
+
 export function useOrders() {
   const orders = ref<OrderDoc[]>([])
   let unsub: (() => void) | null = null
@@ -54,49 +117,6 @@ export function useOrders() {
         })
       }
     } catch { /* offline — use local data */ }
-  }
-
-  // Push unsynced orders to server — one at a time so one failure doesn't block the rest
-  async function pushUnsyncedOrders() {
-    const unsynced = orders.value.filter(o => !o.syncedAt)
-    if (unsynced.length === 0) return
-
-    const db = getDatabase()
-    for (const order of unsynced) {
-      try {
-        const res = await fetch('/api/sync/orders/push', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', ...authHeaders() },
-          body: JSON.stringify({
-            changeRows: [{
-              newDocumentState: {
-                id: order.id,
-                orderNumber: order.orderNumber,
-                items: order.items.map(i => ({
-                  productId: i.productId,
-                  productName: i.productName,
-                  unitPrice: i.unitPrice,
-                  quantity: i.quantity,
-                  subtotal: i.subtotal,
-                  vendorId: i.vendorId ?? null,
-                  vendorName: i.vendorName ?? null,
-                })),
-                totalAmount: order.totalAmount,
-                paymentMethod: order.paymentMethod,
-                note: order.note,
-                deviceId: order.deviceId,
-                createdAt: order.createdAt,
-              },
-              assumedMasterState: null,
-            }],
-          }),
-        })
-        if (res.ok) {
-          const doc = await db.orders.findOne(order.id).exec()
-          if (doc) await doc.patch({ syncedAt: Date.now() })
-        }
-      } catch { /* offline — try again next cycle */ }
-    }
   }
 
   // Full sync cycle: push first, then pull
@@ -169,36 +189,32 @@ export function useOrders() {
       createdAt: Date.now(),
       syncedAt: null,
       cancelledAt: null,
+      deductStock: true,
     }
 
     // Save locally first
     await db.orders.insert(order)
 
-    // Deduct stock locally
+    // Show the new stock right away; the server deducts its own copy when the order arrives
     for (const item of cartItems) {
       const product = await db.products.findOne(item.productId).exec()
       if (product && product.stock !== null) {
-        const newStock = product.stock - item.quantity  // may go negative: sell whatever is on hand
-        await product.patch({ stock: newStock, updatedAt: Date.now() })
-        // Push stock to server
-        try {
-          await fetch(`/api/products/${item.productId}`, {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json', ...authHeaders() },
-            body: JSON.stringify({ stock: newStock }),
-          })
-        } catch { /* offline */ }
+        // may go negative: sell whatever is on hand
+        await product.patch({ stock: product.stock - item.quantity, updatedAt: Date.now() })
       }
     }
 
-    // Push order to server immediately
-    await pushUnsyncedOrders()
+    // Upload in the background: the sale is already saved, so the cashier never waits for the network
+    void pushUnsyncedOrders()
 
     return order
   }
 
   async function cancelOrder(orderId: string) {
     const db = getDatabase()
+
+    // The server must have the order before it can cancel it
+    await pushUnsyncedOrders()
 
     // Cancel on server first
     const res = await fetch(`/api/orders/${orderId}/cancel`, {
@@ -228,6 +244,7 @@ export function useOrders() {
   }
 
   async function deleteOrder(orderId: string) {
+    await pushUnsyncedOrders()
     const res = await fetch(`/api/orders/${orderId}`, {
       method: 'DELETE',
       headers: authHeaders(),
