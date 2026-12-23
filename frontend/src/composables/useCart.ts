@@ -1,6 +1,6 @@
 import { ref, computed } from 'vue'
 import type { ProductDoc } from '@/db/schemas/product'
-import { promoFreeCount, promoUnclaimed, type Promo } from '@/utils/promo'
+import { promoFreeCount, type Promo } from '@/utils/promo'
 
 export interface CartItem extends Promo {
   productId: string
@@ -27,16 +27,8 @@ export function useCart() {
 
   const isEmpty = computed(() => items.value.length === 0)
 
-  /** Sets a higher quantity, adding free units just earned. Returns how many were added. */
-  function raiseTo(item: CartItem, quantity: number): number {
-    const gifts = promoUnclaimed(item, quantity)
-    item.quantity = quantity + gifts
-    item.subtotal = chargeFor(item)
-    return gifts
-  }
-
-  /** Adds one unit. Returns the number of free units added on top. */
-  function addItem(product: ProductDoc): number {
+  /** Adds one unit and returns the cart line. Every unit is scanned, free ones included. */
+  function addItem(product: ProductDoc): CartItem {
     let item = items.value.find(i => i.productId === product.id)
     if (!item) {
       items.value.push({
@@ -50,26 +42,24 @@ export function useCart() {
       })
       item = items.value[items.value.length - 1]!
     }
-    const gifts = raiseTo(item, item.quantity + 1)
+    item.quantity += 1
+    item.subtotal = chargeFor(item)
     // Haptic feedback
     if (navigator.vibrate) {
       navigator.vibrate(10)
     }
-    return gifts
+    return item
   }
 
-  /** Lowering never adds free units back, so the cashier can take a gift off. */
-  function updateQuantity(productId: string, quantity: number): number {
+  function updateQuantity(productId: string, quantity: number) {
     if (quantity <= 0) {
       removeItem(productId)
-      return 0
+      return
     }
     const item = items.value.find(i => i.productId === productId)
-    if (!item) return 0
-    if (quantity > item.quantity) return raiseTo(item, quantity)
+    if (!item) return
     item.quantity = quantity
     item.subtotal = chargeFor(item)
-    return 0
   }
 
   function removeItem(productId: string) {

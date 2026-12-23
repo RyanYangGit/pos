@@ -26,7 +26,6 @@ const emit = defineEmits<{
   increment: [productId: string]
   decrement: [productId: string]
   remove: [productId: string]
-  setQuantity: [productId: string, quantity: number]
   clear: []
   confirm: [paymentMethod: PaymentMethod, note: string, change: number]
 }>()
@@ -91,7 +90,6 @@ async function handleConfirm() {
         @increment="emit('increment', $event)"
         @decrement="emit('decrement', $event)"
         @remove="emit('remove', $event)"
-        @set-quantity="(id, quantity) => emit('setQuantity', id, quantity)"
       />
     </div>
 

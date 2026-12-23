@@ -14,8 +14,8 @@ export function promoFreeCount(p: Promo, quantity: number): number {
   return Math.floor(quantity / set) * p.promoFree + Math.max(0, (quantity % set) - p.promoBuy)
 }
 
-/** Free units the customer has earned but that are not in the cart yet. */
-export function promoUnclaimed(p: Promo, quantity: number): number {
+/** Units still to be scanned to get the free ones (buy 5 get 1: at 5 → 1). 0 until `promoBuy` is reached. */
+export function promoMissing(p: Promo, quantity: number): number {
   if (!p.promoBuy || !p.promoFree) return 0
   const set = p.promoBuy + p.promoFree
   const rest = quantity % set

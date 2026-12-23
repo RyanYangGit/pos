@@ -2,38 +2,30 @@
 import { computed } from 'vue'
 import type { CartItem } from '@/composables/useCart'
 import { formatCurrency } from '@/utils/format'
-import { promoFreeCount, promoLabel, promoUnclaimed } from '@/utils/promo'
+import { promoFreeCount, promoLabel, promoMissing } from '@/utils/promo'
 
 const props = defineProps<{
   item: CartItem
 }>()
 
 const freeCount = computed(() => promoFreeCount(props.item, props.item.quantity))
-const unclaimed = computed(() => promoUnclaimed(props.item, props.item.quantity))
+const missing = computed(() => promoMissing(props.item, props.item.quantity))
 
 const emit = defineEmits<{
   increment: [productId: string]
   decrement: [productId: string]
   remove: [productId: string]
-  setQuantity: [productId: string, quantity: number]
 }>()
 </script>
 
 <template>
-  <div class="d-flex align-items-center gap-3 py-3 border-bottom cart-item-row">
+  <div class="py-3 border-bottom cart-item-row">
+  <div class="d-flex align-items-center gap-3">
     <div class="flex-grow-1 min-width-0">
       <div class="fw-medium small item-name">{{ item.productName }}</div>
       <div class="item-unit-price mt-1">{{ formatCurrency(item.unitPrice) }}</div>
-      <div v-if="promoLabel(item)" class="item-promo mt-1">
-        {{ promoLabel(item) }}<template v-if="freeCount">，含贈 {{ freeCount }} 個</template>
-      </div>
-      <button
-        v-if="unclaimed"
-        class="btn claim-btn mt-1"
-        @click="emit('setQuantity', item.productId, item.quantity + unclaimed)"
-      >
-        加入贈品 {{ unclaimed }} 個
-      </button>
+      <div v-if="missing" class="item-promo mt-1">再刷 {{ missing }} 個，優惠折 {{ missing }} 個</div>
+      <div v-else-if="promoLabel(item) && !freeCount" class="item-promo mt-1">{{ promoLabel(item) }}</div>
     </div>
     <div class="d-flex align-items-center gap-2">
       <button
@@ -51,8 +43,13 @@ const emit = defineEmits<{
       </button>
     </div>
     <div class="fw-bold small text-end item-subtotal">
-      {{ formatCurrency(item.subtotal) }}
+      {{ formatCurrency(item.unitPrice * item.quantity) }}
     </div>
+  </div>
+  <div v-if="freeCount" class="d-flex justify-content-between mt-2 item-discount">
+    <span>優惠　{{ promoLabel(item) }}</span>
+    <span>−{{ formatCurrency(item.unitPrice * item.quantity - item.subtotal) }}</span>
+  </div>
   </div>
 </template>
 
@@ -78,19 +75,10 @@ const emit = defineEmits<{
   font-weight: 500;
   color: #15803d;
 }
-.claim-btn {
-  min-height: 36px;
-  padding: 0 12px;
-  border-radius: 8px;
-  background-color: #15803d;
-  color: #fff;
-  font-size: 0.8125rem;
+.item-discount {
+  font-size: 0.875rem;
   font-weight: 700;
-}
-.claim-btn:hover,
-.claim-btn:active {
-  background-color: #166534;
-  color: #fff;
+  color: #15803d;
 }
 .qty-btn {
   width: 32px;

@@ -7,7 +7,8 @@ import type { PaymentMethod } from '@/constants/payment'
 import type { ProductDoc } from '@/db/schemas/product'
 import { useCategories } from '@/composables/useCategories'
 import { useProducts } from '@/composables/useProducts'
-import { useCart } from '@/composables/useCart'
+import { useCart, type CartItem } from '@/composables/useCart'
+import { promoLabel, promoFreeCount, promoMissing } from '@/utils/promo'
 import { useOrders } from '@/composables/useOrders'
 import { useVendors } from '@/composables/useVendors'
 import CategoryTabs from '@/components/pos/CategoryTabs.vue'
@@ -124,11 +125,18 @@ onUnmounted(() => {
 
 function handleProductTap(product: ProductDoc) {
   if (searchText.value) addFromSearch(product)
-  else showGiftToast(addItem(product))
+  else {
+    const promo = promoMessage(addItem(product))
+    if (promo) showSuccessToast(promo)
+  }
 }
 
-function showGiftToast(gifts: number) {
-  if (gifts > 0) showSuccessToast(`已自動加入贈品 ${gifts} 個\n不用再掃贈品`)
+/** What the unit just added did for the promo: discounted it, or left only the free units to scan. */
+function promoMessage(item: CartItem): string {
+  const missing = promoMissing(item, item.quantity)
+  if (missing) return `${promoLabel(item)}，再刷 ${missing} 個有優惠`
+  const added = promoFreeCount(item, item.quantity) - promoFreeCount(item, item.quantity - 1)
+  return added > 0 ? `${promoLabel(item)} 優惠\n−${formatCurrency(added * item.unitPrice)}` : ''
 }
 
 function handleCategorySelect(id: string | null) {
@@ -138,7 +146,7 @@ function handleCategorySelect(id: string | null) {
 
 function handleIncrement(productId: string) {
   const item = items.value.find(i => i.productId === productId)
-  if (item) showGiftToast(updateQuantity(productId, item.quantity + 1))
+  if (item) updateQuantity(productId, item.quantity + 1)
 }
 
 function handleDecrement(productId: string) {
@@ -198,9 +206,8 @@ function handleLinePayCancelled() {
 // --- Barcode ---
 
 function addFromSearch(product: ProductDoc) {
-  const gifts = addItem(product)
-  if (gifts > 0) showGiftToast(gifts)
-  else showSuccessToast(`${product.name} ${LOCALE.barcodeAdded}`)
+  const promo = promoMessage(addItem(product))
+  showSuccessToast(promo || `${product.name} ${LOCALE.barcodeAdded}`)
   barcodeInput.value = ''
 }
 
@@ -321,7 +328,6 @@ function handleCameraScanned(code: string) {
         @increment="handleIncrement"
         @decrement="handleDecrement"
         @remove="removeItem"
-        @set-quantity="updateQuantity"
         @clear="clearCart"
         @confirm="handleConfirmCheckout"
       />
@@ -391,7 +397,6 @@ function handleCameraScanned(code: string) {
         @increment="handleIncrement"
         @decrement="handleDecrement"
         @remove="removeItem"
-        @set-quantity="updateQuantity"
         @clear="clearCart"
         @confirm="handleConfirmCheckout"
       />

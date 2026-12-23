@@ -44,7 +44,8 @@ const showDeleteConfirm = ref(false)
         <div v-for="item in order.items" :key="item.productId" class="d-flex align-items-center justify-content-between py-2 border-bottom">
           <div>
             <div class="small fw-medium text-primary">{{ item.productName }}</div>
-            <div class="extra-small text-muted">{{ formatCurrency(item.unitPrice) }} x {{ item.quantity }}<template v-if="lineFreeCount(item)">（含贈 {{ lineFreeCount(item) }} 個）</template></div>
+            <div class="extra-small text-muted">{{ formatCurrency(item.unitPrice) }} x {{ item.quantity }}</div>
+            <div v-if="lineFreeCount(item)" class="extra-small line-discount">優惠（送 {{ lineFreeCount(item) }} 個） −{{ formatCurrency(item.unitPrice * item.quantity - item.subtotal) }}</div>
           </div>
           <span class="small fw-bold">{{ formatCurrency(item.subtotal) }}</span>
         </div>
@@ -138,6 +139,7 @@ const showDeleteConfirm = ref(false)
 .text-muted { color: var(--c-text-muted) !important; }
 .border-bottom { border-bottom: 1px solid var(--c-surface) !important; }
 .extra-small { font-size: 0.75rem; }
+.line-discount { color: #15803d; font-weight: 600; }
 .fw-medium { font-weight: 500; }
 .text-decoration-line-through { text-decoration: line-through; }
 .badge-cancelled {
