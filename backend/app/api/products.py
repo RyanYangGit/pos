@@ -4,10 +4,11 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
+from app.models.order import Order, OrderItem
 from app.models.product import Product
 from app.models.product_image import ProductImage
 from app.models.user import User
@@ -15,6 +16,10 @@ from app.models.vendor import Vendor
 from app.auth.jwt import get_current_user
 
 router = APIRouter(prefix="/api/products", tags=["products"])
+
+# The checkout page ranks products by units sold since this moment (2026-12-23 20:10 Taiwan time);
+# earlier sales are left out on purpose.
+SALES_RANK_SINCE_MS = 1798027800000
 
 
 def resolve_company_id(current_user: User, company_id: Optional[str]) -> str:
@@ -66,14 +71,15 @@ class ProductResponse(BaseModel):
     is_active: bool
     sort_order: int
     company_id: str
+    sold_count: int = 0  # only filled in by the product list
 
 
-def _resp(r: Product) -> ProductResponse:
+def _resp(r: Product, sold_count: int = 0) -> ProductResponse:
     return ProductResponse(
         id=r.id, name=r.name, price=r.price, stock=r.stock, barcode=r.barcode,
         category_id=r.category_id, vendor_id=r.vendor_id, image_id=r.image_id,
         promo_buy=r.promo_buy, promo_free=r.promo_free, is_active=r.is_active,
-        sort_order=r.sort_order, company_id=r.exhibition_id,
+        sort_order=r.sort_order, company_id=r.exhibition_id, sold_count=sold_count,
     )
 
 
@@ -103,7 +109,18 @@ async def list_products(
         select(Product).where(Product.exhibition_id == cid).order_by(Product.sort_order)
     )
     rows = result.scalars().all()
-    return [_resp(r) for r in rows]
+    sold = await db.execute(
+        select(OrderItem.product_id, func.sum(OrderItem.quantity))
+        .join(Order, Order.id == OrderItem.order_id)
+        .where(
+            Order.exhibition_id == cid,
+            Order.created_at >= SALES_RANK_SINCE_MS,
+            Order.cancelled_at.is_(None),
+        )
+        .group_by(OrderItem.product_id)
+    )
+    sold_by_product = {product_id: int(count) for product_id, count in sold.all()}
+    return [_resp(r, sold_by_product.get(r.id, 0)) for r in rows]
 
 
 @router.post("", response_model=ProductResponse)

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
-import { showSuccessToast, showFailToast } from 'vant'
+import { showToast, showSuccessToast, showFailToast } from 'vant'
 import { LOCALE } from '@/constants/locale'
 import { formatCurrency } from '@/utils/format'
 import type { PaymentMethod } from '@/constants/payment'
@@ -18,7 +18,7 @@ import LinePayConfirmModal from '@/components/pos/LinePayConfirmModal.vue'
 import CashCountPopup from '@/components/pos/CashCountPopup.vue'
 
 const { categories } = useCategories()
-const { getActiveProducts, findByBarcode, findByBarcodeSuffix } = useProducts()
+const { products, getActiveProducts, findByBarcode, searchProducts } = useProducts()
 const { items, totalItems, totalAmount, addItem, updateQuantity, removeItem, clearCart, getItems } = useCart()
 const { createOrder } = useOrders()
 useVendors() // keep a local vendor list so offline sales still record vendor names
@@ -31,10 +31,26 @@ const showCashCount = ref(false)
 const linePayPendingNote = ref('')
 const barcodeInput = ref('')
 const barcodeInputRef = ref<HTMLInputElement | null>(null)
-const showSuffixPicker = ref(false)
-const suffixMatches = ref<ProductDoc[]>([])
+const tabletBarcodeInputRef = ref<HTMLInputElement | null>(null)
 
-const filteredProducts = computed(() => getActiveProducts(activeCategoryId.value))
+// Best sellers first. The order only refreshes while the cart is empty, so cards never move
+// under the cashier's finger in the middle of a sale. Ties keep the server's order.
+const soldRank = ref(new Map<string, number>())
+watch([products, totalItems], () => {
+  if (totalItems.value === 0 || soldRank.value.size === 0) {
+    soldRank.value = new Map(products.value.map(p => [p.id, p.soldCount ?? 0]))
+  }
+}, { immediate: true })
+function bySales(list: ProductDoc[]) {
+  const sold = (p: ProductDoc) => soldRank.value.get(p.id) ?? 0
+  return [...list].sort((a, b) => sold(b) - sold(a))
+}
+
+const searchText = computed(() => barcodeInput.value.trim())
+// Typing narrows the grid across all categories; an empty box shows the selected category.
+const filteredProducts = computed(() =>
+  searchText.value ? searchProducts(searchText.value) : bySales(getActiveProducts(activeCategoryId.value))
+)
 const activeCategories = computed(() =>
   categories.value.filter(cat => getActiveProducts(cat.id).length > 0)
 )
@@ -53,9 +69,13 @@ function markScannerActive() {
 }
 
 function onGlobalKeydown(e: KeyboardEvent) {
+  if (e.isComposing) return
+  // AppShell mounts this page twice (phone and iPad shells); only the one on screen handles scans
+  const visibleInput = [barcodeInputRef.value, tabletBarcodeInputRef.value].find(el => el?.offsetParent)
+  if (!visibleInput) return
   // Ignore if user is typing in a real input (other than barcode input)
   const target = e.target as HTMLElement
-  const isBarInput = target === barcodeInputRef.value
+  const isBarInput = target === visibleInput
   const isOtherInput = (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA') && !isBarInput
   if (isOtherInput) return
 
@@ -86,8 +106,7 @@ function onGlobalKeydown(e: KeyboardEvent) {
 function processScanBuffer(code: string) {
   const trimmed = code.trim()
   if (!trimmed) return
-  barcodeInput.value = trimmed
-  handleBarcodeSubmit()
+  handleScannedCode(trimmed)
 }
 
 onMounted(() => {
@@ -104,7 +123,13 @@ onUnmounted(() => {
 })
 
 function handleProductTap(product: ProductDoc) {
-  addItem(product)
+  if (searchText.value) addFromSearch(product)
+  else addItem(product)
+}
+
+function handleCategorySelect(id: string | null) {
+  activeCategoryId.value = id
+  barcodeInput.value = ''
 }
 
 function handleIncrement(productId: string) {
@@ -157,73 +182,46 @@ function handleLinePayCancelled() {
 
 // --- Barcode ---
 
-function handleBarcodeSubmit() {
-  const code = barcodeInput.value.trim()
-  if (!code) return
+function addFromSearch(product: ProductDoc) {
+  addItem(product)
+  showSuccessToast(`${product.name} ${LOCALE.barcodeAdded}`)
+  barcodeInput.value = ''
+}
 
-  // Full barcode match first
+// Scanned codes must match a whole barcode, never part of another product's barcode.
+function handleScannedCode(code: string) {
   const product = findByBarcode(code)
   if (product) {
-    addItem(product)
-    showSuccessToast(`${product.name} ${LOCALE.barcodeAdded}`)
+    addFromSearch(product)
+  } else {
+    showFailToast(`${LOCALE.barcodeNotFound}\n條碼: ${code}`)
     barcodeInput.value = ''
-    nextTick(() => barcodeInputRef.value?.focus())
-    return
   }
-
-  // Short code (2-5 digits): search by suffix
-  if (/^\d{2,5}$/.test(code)) {
-    const matches = findByBarcodeSuffix(code)
-    if (matches.length === 1) {
-      addItem(matches[0])
-      showSuccessToast(`${matches[0].name} ${LOCALE.barcodeAdded}`)
-    } else if (matches.length > 1) {
-      suffixMatches.value = matches
-      showSuffixPicker.value = true
-    } else {
-      showFailToast(`${LOCALE.barcodeNotFound}\n後碼: ${code}`)
-    }
-    barcodeInput.value = ''
-    nextTick(() => barcodeInputRef.value?.focus())
-    return
-  }
-
-  showFailToast(`${LOCALE.barcodeNotFound}\n條碼: ${code}`)
-  barcodeInput.value = ''
   nextTick(() => barcodeInputRef.value?.focus())
 }
 
-// Auto-trigger when exactly 3 digits typed (not from scanner)
-let suffixTimeout: ReturnType<typeof setTimeout> | null = null
-watch(barcodeInput, (val) => {
-  if (suffixTimeout) clearTimeout(suffixTimeout)
-  const trimmed = val.trim()
-  if (/^\d{3}$/.test(trimmed)) {
-    // Small delay to distinguish from scanner burst
-    suffixTimeout = setTimeout(() => {
-      const matches = findByBarcodeSuffix(trimmed)
-      if (matches.length === 1) {
-        addItem(matches[0])
-        showSuccessToast(`${matches[0].name} ${LOCALE.barcodeAdded}`)
-        barcodeInput.value = ''
-      } else if (matches.length > 1) {
-        suffixMatches.value = matches
-        showSuffixPicker.value = true
-        barcodeInput.value = ''
-      }
-    }, 300)
-  }
-})
+function handleBarcodeSubmit(e: KeyboardEvent) {
+  if (e.isComposing) return // Enter is confirming a Chinese IME candidate
+  const code = searchText.value
+  if (!code) return
 
-function handleSuffixSelect(product: ProductDoc) {
-  addItem(product)
-  showSuffixPicker.value = false
-  showSuccessToast(`${product.name} ${LOCALE.barcodeAdded}`)
+  const matches = searchProducts(code)
+  const suffixMatches = /^\d{2,}$/.test(code) ? matches.filter(p => p.barcode?.endsWith(code)) : []
+  const product = findByBarcode(code)
+    ?? (suffixMatches.length === 1 ? suffixMatches[0] : undefined)
+    ?? (matches.length === 1 ? matches[0] : undefined)
+
+  if (product) {
+    addFromSearch(product)
+  } else if (matches.length > 1) {
+    showToast(`有 ${matches.length} 個符合，請點選商品或繼續輸入`)
+  } else {
+    showFailToast(`${LOCALE.barcodeNotFound}\n${code}`)
+  }
 }
 
 function handleCameraScanned(code: string) {
-  barcodeInput.value = code
-  handleBarcodeSubmit()
+  handleScannedCode(code.trim())
 }
 </script>
 
@@ -239,7 +237,7 @@ function handleCameraScanned(code: string) {
             v-model="barcodeInput"
             type="text"
             inputmode="numeric"
-            :placeholder="LOCALE.barcodePlaceholder"
+            :placeholder="LOCALE.productSearchPlaceholder"
             class="form-control barcode-input"
             @keydown.enter="handleBarcodeSubmit"
           />
@@ -271,8 +269,8 @@ function handleCameraScanned(code: string) {
 
     <CategoryTabs
       :categories="activeCategories"
-      :active-id="activeCategoryId"
-      @select="activeCategoryId = $event"
+      :active-id="searchText ? null : activeCategoryId"
+      @select="handleCategorySelect"
     />
 
     <div class="flex-grow-1 overflow-auto">
@@ -323,10 +321,11 @@ function handleCameraScanned(code: string) {
         <div class="d-flex gap-2">
           <div class="flex-grow-1 position-relative">
             <input
+              ref="tabletBarcodeInputRef"
               v-model="barcodeInput"
               type="text"
               inputmode="numeric"
-              :placeholder="LOCALE.barcodePlaceholder"
+              :placeholder="LOCALE.productSearchPlaceholder"
               class="form-control barcode-input"
               @keydown.enter="handleBarcodeSubmit"
             />
@@ -359,8 +358,8 @@ function handleCameraScanned(code: string) {
 
       <CategoryTabs
         :categories="activeCategories"
-        :active-id="activeCategoryId"
-        @select="activeCategoryId = $event"
+        :active-id="searchText ? null : activeCategoryId"
+        @select="handleCategorySelect"
       />
       <div class="flex-grow-1 overflow-auto">
         <ProductGrid :products="filteredProducts" @select="handleProductTap" />
@@ -393,34 +392,6 @@ function handleCameraScanned(code: string) {
 
   <!-- Cash count popup -->
   <CashCountPopup v-model:show="showCashCount" />
-
-  <!-- Suffix match picker -->
-  <van-popup
-    v-model:show="showSuffixPicker"
-    round
-    closeable
-    position="bottom"
-    :duration="0"
-    :style="{ maxHeight: '60%' }"
-  >
-    <div class="px-3 pt-5 pb-4">
-      <h2 class="fw-bold text-center mb-3 suffix-title">選擇商品</h2>
-      <div class="d-flex flex-column gap-2">
-        <div
-          v-for="p in suffixMatches"
-          :key="p.id"
-          class="d-flex align-items-center gap-3 px-3 py-3 bg-white rounded suffix-item"
-          @click="handleSuffixSelect(p)"
-        >
-          <div class="flex-grow-1">
-            <div class="small fw-medium">{{ p.name }}</div>
-            <div class="extra-small text-muted">{{ p.barcode }}</div>
-          </div>
-          <div class="fw-bold">NT${{ p.price }}</div>
-        </div>
-      </div>
-    </div>
-  </van-popup>
 
   <!-- Camera scanner popup (shared) -->
   <BarcodeScannerPopup
@@ -513,18 +484,6 @@ function handleCameraScanned(code: string) {
 @keyframes dot-pulse {
   0%, 100% { opacity: 1; }
   50% { opacity: 0.4; }
-}
-.suffix-title {
-  font-size: 1.125rem;
-  color: var(--c-text);
-}
-.suffix-item {
-  cursor: pointer;
-  border: 1px solid var(--c-border);
-  min-height: 44px;
-}
-.suffix-item:active {
-  background-color: var(--c-surface, #f5f5f5) !important;
 }
 .extra-small {
   font-size: 0.75rem;

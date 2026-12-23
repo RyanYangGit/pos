@@ -22,7 +22,7 @@ export default defineConfig({
       workbox: {
         skipWaiting: true,
         clientsClaim: true,
-        globPatterns: ['**/*.{js,css,html,svg,png,ico}'],
+        globPatterns: ['**/*.{js,css,html,svg,png,ico,wasm}'],
         runtimeCaching: [
           {
             // Picture ids are immutable. Own cache, so pictures never push product data out of api-cache.

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, watch, onUnmounted } from 'vue'
-import Quagga from '@ericblade/quagga2'
+import { prepareZXingModule, readBarcodes, type ReaderOptions } from 'zxing-wasm/reader'
+import wasmUrl from 'zxing-wasm/reader/zxing_reader.wasm?url'
 import { LOCALE } from '@/constants/locale'
 
 const props = defineProps<{
@@ -12,158 +13,191 @@ const emit = defineEmits<{
   scanned: [code: string]
 }>()
 
-const scannerRef = ref<HTMLDivElement | null>(null)
-const error = ref('')
-const hint = ref('將條碼對準框內')
-const hintType = ref<'info' | 'warn' | 'success'>('info')
-let running = false
-let lastDetectedAt = 0
-// Buffer consecutive reads to reduce false positives
-let codeBuffer: string[] = []
+// Accept every common label type: some vendors use numbers without a valid EAN check digit,
+// which cannot be printed as EAN-13. A misread is harmless, as the whole code must match a product.
+const READER_OPTIONS: ReaderOptions = {
+  formats: [
+    'EAN13', 'EAN8', 'UPCA', 'UPCE', 'Code128', 'Code39', 'Code93', 'Codabar', 'ITF', 'DataBar',
+    'QRCode', 'DataMatrix',
+  ],
+  tryHarder: true,
+  tryRotate: true,
+  tryInvert: false,
+  maxNumberOfSymbols: 1,
+}
+const CONFIRM_READS = 2 // same code this many times in a row before accepting
+const REARM_MS = 1200 // a code must be out of view this long before it counts again
+const FRAME_GAP_MS = 60
+const MAX_DECODE_WIDTH = 1280
 
-function resetHint() {
-  hint.value = '將條碼對準框內'
-  hintType.value = 'info'
+const videoRef = ref<HTMLVideoElement | null>(null)
+const frameRef = ref<HTMLDivElement | null>(null)
+const error = ref('')
+const hint = ref('')
+const hintType = ref<'info' | 'warn' | 'success'>('info')
+const torchSupported = ref(false)
+const torchOn = ref(false)
+
+let stream: MediaStream | null = null
+let session = 0 // bumped on every start/stop so a stale start or loop ends itself
+const canvas = document.createElement('canvas')
+
+function setHint(text: string, type: 'info' | 'warn' | 'success') {
+  hint.value = text
+  hintType.value = type
+}
+
+function cameraErrorText(e: any): string {
+  switch (e?.name) {
+    case 'NotAllowedError': return '沒有鏡頭權限，請到瀏覽器設定允許使用相機'
+    case 'NotFoundError':
+    case 'OverconstrainedError': return '找不到可用的鏡頭'
+    case 'NotReadableError': return '鏡頭被其他 App 使用中，請關閉後再試'
+    default: return '無法啟動鏡頭' + (e?.message ? `：${e.message}` : '')
+  }
 }
 
 async function startScanner() {
+  stopScanner()
+  const mine = session
   error.value = ''
-  resetHint()
-  codeBuffer = []
-  await new Promise(r => setTimeout(r, 150))
-
-  const target = scannerRef.value
-  if (!target) return
+  setHint('鏡頭啟動中...', 'info')
 
   try {
-    await new Promise<void>((resolve, reject) => {
-      Quagga.init(
-        {
-          inputStream: {
-            type: 'LiveStream',
-            target,
-            constraints: {
-              facingMode: 'environment',
-              width: { ideal: 1280 },
-              height: { ideal: 720 },
-            },
-            area: {
-              top: '20%',
-              right: '5%',
-              left: '5%',
-              bottom: '20%',
-            },
-          },
-          decoder: {
-            readers: ['ean_reader'],
-            multiple: false,
-          },
-          locate: true,
-          frequency: 15,
-        },
-        (err: any) => {
-          if (err) reject(err)
-          else resolve()
-        },
-      )
-    })
+    if (!navigator.mediaDevices?.getUserMedia) throw new Error('此瀏覽器不支援相機')
+    const [media] = await Promise.all([
+      navigator.mediaDevices.getUserMedia({
+        audio: false,
+        video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 } },
+      }).then(m => {
+        // Closed while the permission prompt was open: release the camera right away
+        if (mine !== session) m.getTracks().forEach(t => t.stop())
+        else stream = m
+        return m
+      }),
+      prepareZXingModule({
+        overrides: { locateFile: (path: string, prefix: string) => path.endsWith('.wasm') ? wasmUrl : prefix + path },
+        fireImmediately: true,
+      }),
+    ])
+    const video = videoRef.value
+    if (mine !== session || !video) return
 
-    Quagga.start()
-    running = true
+    video.srcObject = media
+    await video.play()
+    if (mine !== session) return
 
-    // Process each frame for hints
-    Quagga.onProcessed(onProcessed)
-    // Detected barcode
-    Quagga.onDetected(onDetected)
+    const track = media.getVideoTracks()[0]
+    const caps = (track?.getCapabilities?.() ?? {}) as { torch?: boolean; focusMode?: string[] }
+    torchSupported.value = !!caps.torch
+    if (caps.focusMode?.includes('continuous')) {
+      track!.applyConstraints({ advanced: [{ focusMode: 'continuous' } as any] }).catch(() => {})
+    }
+    setHint('將條碼對準框內', 'info')
+    scanLoop(mine, video)
   } catch (e: any) {
-    error.value = e?.message || '無法啟動鏡頭'
+    if (mine !== session) return
+    stopScanner()
+    setHint('無法掃描', 'warn')
+    error.value = cameraErrorText(e)
   }
 }
 
-function onProcessed(result: any) {
-  if (!result) return
+/** Copies only what is inside the on-screen frame (plus a margin) at camera resolution. */
+function grabFrame(video: HTMLVideoElement): ImageData | null {
+  const box = frameRef.value?.getBoundingClientRect()
+  const view = video.getBoundingClientRect()
+  const { videoWidth: vw, videoHeight: vh } = video
+  if (!box || !vw || !vh || !view.width || !view.height) return null
 
-  const now = Date.now()
+  // The video is shown with object-fit: cover, so undo that scale and centering
+  const scale = Math.max(view.width / vw, view.height / vh)
+  const toX = (px: number) => (px - view.left - view.width / 2) / scale + vw / 2
+  const toY = (px: number) => (px - view.top - view.height / 2) / scale + vh / 2
+  const mx = box.width * 0.12
+  const my = box.height * 0.12
+  const x0 = Math.max(0, Math.floor(toX(box.left - mx)))
+  const y0 = Math.max(0, Math.floor(toY(box.top - my)))
+  const w = Math.min(vw, Math.ceil(toX(box.right + mx))) - x0
+  const h = Math.min(vh, Math.ceil(toY(box.bottom + my))) - y0
+  if (w <= 0 || h <= 0) return null
 
-  // If boxes found but no code yet, give positioning hints
-  if (result.boxes && result.boxes.length > 0 && !result.codeResult) {
-    if (now - lastDetectedAt > 2000) {
-      hint.value = '偵測到條碼，請保持穩定...'
-      hintType.value = 'warn'
+  const k = Math.min(1, MAX_DECODE_WIDTH / w)
+  canvas.width = Math.round(w * k)
+  canvas.height = Math.round(h * k)
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })
+  if (!ctx) return null
+  ctx.drawImage(video, x0, y0, w, h, 0, 0, canvas.width, canvas.height)
+  return ctx.getImageData(0, 0, canvas.width, canvas.height)
+}
+
+async function scanLoop(mine: number, video: HTMLVideoElement) {
+  let candidate = ''
+  let reads = 0
+  let accepted = '' // last emitted code, ignored until it leaves the view
+  let acceptedSeenAt = 0
+  let lastReadAt = performance.now()
+
+  while (mine === session) {
+    try {
+      const image = grabFrame(video)
+      const results = image ? await readBarcodes(image, READER_OPTIONS) : []
+      if (mine !== session) return
+      const now = performance.now()
+      const code = results.find(r => r.isValid)?.text.trim() ?? ''
+
+      if (accepted && now - acceptedSeenAt > REARM_MS) {
+        accepted = ''
+        setHint('將條碼對準框內', 'info')
+      }
+      if (code) {
+        lastReadAt = now
+        reads = code === candidate ? reads + 1 : 1
+        candidate = code
+        if (code === accepted) {
+          acceptedSeenAt = now
+        } else if (reads >= CONFIRM_READS) {
+          accepted = code
+          acceptedSeenAt = now
+          setHint(`已讀取 ${code}，同商品要再掃請先移開`, 'success')
+          emit('scanned', code)
+        }
+      } else if (!accepted && now - lastReadAt > 3000) {
+        setHint('讀不到條碼，請調整距離、避免反光', 'warn')
+      }
+    } catch (e) {
+      console.error('Barcode decode error:', e)
     }
-  } else if (!result.boxes || result.boxes.length === 0) {
-    if (now - lastDetectedAt > 3000) {
-      hint.value = '未偵測到條碼，請對準條碼並保持適當距離'
-      hintType.value = 'warn'
-    }
+    await new Promise(r => setTimeout(r, FRAME_GAP_MS))
   }
 }
 
-function onDetected(result: any) {
-  if (!result?.codeResult?.code) return
-
-  // Cooldown after successful scan
-  if (Date.now() < lastDetectedAt) return
-
-  const code = result.codeResult.code as string
-  // Validate EAN-13 format
-  if (!/^\d{13}$/.test(code)) return
-
-  // Check confidence — average of all decodedCodes errors
-  const errors: number[] = (result.codeResult.decodedCodes || [])
-    .map((d: any) => d.error)
-    .filter((e: any) => typeof e === 'number')
-  const avgError = errors.length > 0
-    ? errors.reduce((s: number, e: number) => s + e, 0) / errors.length
-    : 1
-
-  if (avgError > 0.1) {
-    hint.value = '條碼模糊，請拉遠一點或保持穩定'
-    hintType.value = 'warn'
-    return
-  }
-
-  lastDetectedAt = Date.now()
-
-  // Need 2 consecutive same reads to confirm
-  codeBuffer.push(code)
-  if (codeBuffer.length > 5) codeBuffer.shift()
-
-  const recentSame = codeBuffer.filter(c => c === code).length
-  if (recentSame >= 2) {
-    hint.value = `掃描成功: ${code}`
-    hintType.value = 'success'
-    codeBuffer = []
-    emit('scanned', code)
-    // Cooldown: ignore scans for 1.5s to prevent duplicate
-    lastDetectedAt = Date.now() + 1500
-    setTimeout(resetHint, 1500)
-  } else {
-    hint.value = '辨識中，請保持不動...'
-    hintType.value = 'info'
+async function toggleTorch() {
+  const track = stream?.getVideoTracks()[0]
+  if (!track) return
+  try {
+    await track.applyConstraints({ advanced: [{ torch: !torchOn.value } as any] })
+    torchOn.value = !torchOn.value
+  } catch {
+    torchSupported.value = false
   }
 }
 
 function stopScanner() {
-  if (running) {
-    Quagga.offDetected(onDetected)
-    Quagga.offProcessed(onProcessed)
-    Quagga.stop()
-    running = false
-  }
+  session++
+  stream?.getTracks().forEach(t => t.stop())
+  stream = null
+  if (videoRef.value) videoRef.value.srcObject = null
+  torchSupported.value = false
+  torchOn.value = false
 }
 
 watch(() => props.show, (val) => {
-  if (val) {
-    startScanner()
-  } else {
-    stopScanner()
-  }
-})
+  if (val) startScanner()
+  else stopScanner()
+}, { flush: 'post' })
 
-onUnmounted(() => {
-  stopScanner()
-})
+onUnmounted(stopScanner)
 
 function handleClose() {
   stopScanner()
@@ -197,13 +231,16 @@ function handleClose() {
       </div>
 
       <div class="flex-grow-1 position-relative overflow-hidden rounded scanner-viewport">
-        <div ref="scannerRef" class="scanner-container" />
+        <video ref="videoRef" class="scanner-video" autoplay muted playsinline />
         <!-- Scan line overlay -->
         <div class="scan-overlay">
-          <div class="scan-frame">
+          <div ref="frameRef" class="scan-frame">
             <div class="scan-line" />
           </div>
         </div>
+        <button v-if="torchSupported" class="btn torch-btn" @click="toggleTorch">
+          {{ torchOn ? '關燈' : '開燈' }}
+        </button>
       </div>
 
       <p v-if="error" class="text-center small mt-3 error-text">{{ error }}</p>
@@ -242,17 +279,22 @@ function handleClose() {
   border-radius: var(--radius, 10px);
 }
 
-.scanner-container {
+.scanner-video {
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
+  object-fit: cover;
 }
-.scanner-container :deep(video) {
-  width: 100% !important;
-  height: 100% !important;
-  object-fit: cover !important;
-}
-.scanner-container :deep(canvas) {
-  display: none !important;
+.torch-btn {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  min-width: 64px;
+  min-height: 44px;
+  background: rgba(255, 255, 255, 0.9);
+  color: var(--c-text);
+  font-weight: 700;
 }
 
 .scan-overlay {

@@ -121,6 +121,7 @@ export const LOCALE = {
   scanBarcode: '掃碼',
   barcode: '條碼',
   barcodePlaceholder: '掃描或輸入條碼...',
+  productSearchPlaceholder: '掃描或輸入條碼、品名...',
   barcodeNotFound: '查無此商品',
   barcodeAdded: '已加入購物車',
   openCamera: '鏡頭掃描',

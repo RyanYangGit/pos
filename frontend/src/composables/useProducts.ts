@@ -36,6 +36,7 @@ export function useProducts() {
         imageId: p.image_id ?? null,
         promoBuy: p.promo_buy ?? null,
         promoFree: p.promo_free ?? null,
+        soldCount: p.sold_count ?? 0,
         isActive: p.is_active,
         sortOrder: p.sort_order ?? 0,
         createdAt: Date.now(),
@@ -143,8 +144,13 @@ export function useProducts() {
     return products.value.find(p => p.barcode && p.barcode.replace(/^0+/, '') === normalized && p.isActive)
   }
 
-  function findByBarcodeSuffix(suffix: string): ProductDoc[] {
-    return products.value.filter(p => p.barcode && p.barcode.endsWith(suffix) && p.isActive)
+  /** Active products whose barcode or name contains the text; barcodes ending with it come first. */
+  function searchProducts(text: string): ProductDoc[] {
+    const q = text.toLowerCase()
+    const endsWith = (p: ProductDoc) => p.barcode?.toLowerCase().endsWith(q) ? 0 : 1
+    return products.value
+      .filter(p => p.isActive && (p.barcode?.toLowerCase().includes(q) || p.name.toLowerCase().includes(q)))
+      .sort((a, b) => endsWith(a) - endsWith(b))
   }
 
   async function importProducts(rows: Array<{
@@ -204,5 +210,5 @@ export function useProducts() {
     return { created, updated, images, failed, failedImages }
   }
 
-  return { products, loadProducts: pullFromServer, getActiveProducts, findByBarcode, findByBarcodeSuffix, addProduct, updateProduct, deleteProduct, toggleProduct, importProducts }
+  return { products, loadProducts: pullFromServer, getActiveProducts, findByBarcode, searchProducts, addProduct, updateProduct, deleteProduct, toggleProduct, importProducts }
 }

@@ -11,6 +11,7 @@ export interface ProductDoc {
   imageId?: string | null  // server picture id; bytes are fetched on demand, never stored here
   promoBuy?: number | null   // buy promoBuy, get promoFree free
   promoFree?: number | null
+  soldCount?: number  // units sold since the server's ranking start date
   isActive: boolean
   sortOrder: number
   createdAt: number
@@ -32,6 +33,7 @@ export const productSchema: RxJsonSchema<ProductDoc> = {
     imageId: { type: ['string', 'null'] },
     promoBuy: { type: ['number', 'null'] },
     promoFree: { type: ['number', 'null'] },
+    soldCount: { type: 'number' },
     isActive: { type: 'boolean' },
     sortOrder: { type: 'number', multipleOf: 1, minimum: 0, maximum: 10000 },
     createdAt: { type: 'number', multipleOf: 1, minimum: 0, maximum: 99999999999999 },
