@@ -206,6 +206,8 @@ function addFromSearch(product: ProductDoc) {
   const promo = promoMessage(addItem(product))
   showSuccessToast(promo || `${product.name} ${LOCALE.barcodeAdded}`)
   barcodeInput.value = ''
+  // Found it: put the on-screen keyboard away
+  if (document.documentElement.classList.contains('kb-open')) (document.activeElement as HTMLElement | null)?.blur()
 }
 
 // Scanned codes must match a whole barcode, never part of another product's barcode.
@@ -376,6 +378,7 @@ function handleCameraScanned(code: string) {
       </div>
 
       <CategoryTabs
+        class="hide-with-keyboard"
         :categories="activeCategories"
         :active-id="searchText ? null : activeCategoryId"
         @select="handleCategorySelect"
@@ -422,10 +425,8 @@ function handleCameraScanned(code: string) {
 .cart-sheet {
   height: 80%;
 }
-@media (max-width: 500px) and (min-aspect-ratio: 63/100) {
-  .cart-sheet {
-    height: 100%;
-  }
+html.kb-open .cart-sheet {
+  height: var(--kb-height);
 }
 .barcode-input {
   height: 44px;

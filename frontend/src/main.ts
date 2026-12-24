@@ -7,6 +7,7 @@ import router, { installAuthGuard } from './router'
 import { initDatabase } from './db'
 import { useAuth } from './composables/useAuth'
 import { getToken } from './utils/token'
+import { watchKeyboard } from './utils/keyboard'
 import './styles/index.css'
 import 'vant/es/toast/style' // showToast() is called from code, so the resolver does not add its CSS
 
@@ -48,6 +49,8 @@ window.fetch = async (input, init) => {
   }
   return res
 }
+
+watchKeyboard()
 
 async function bootstrap() {
   if (navigator.storage?.persist) {

@@ -70,10 +70,19 @@ body {
   height: 100%;
 }
 
-/* A narrow, unusually short screen is a phone with its keyboard open: leave the room to the list */
-@media (max-width: 500px) and (min-aspect-ratio: 63/100) {
-  .hide-with-keyboard { display: none !important; }
+/* On-screen keyboard open (utils/keyboard.ts): fit the app into the part of the screen left above it */
+html.kb-open #app {
+  position: fixed;
+  top: var(--kb-top);
+  left: 0;
+  right: 0;
+  height: var(--kb-height);
 }
+html.kb-open .van-popup--bottom {
+  bottom: var(--kb-bottom);
+  max-height: var(--kb-height) !important;
+}
+html.kb-open .hide-with-keyboard { display: none !important; }
 
 /* ── Utility Classes (replacing Tailwind) ── */
 .bg-primary { background: var(--c-primary) !important; }

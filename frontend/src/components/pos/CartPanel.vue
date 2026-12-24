@@ -178,14 +178,12 @@ async function handleConfirm() {
 
 <style scoped>
 /* Keyboard open: scroll the whole sheet, the payment part alone is taller than the screen */
-@media (max-width: 500px) and (min-aspect-ratio: 63/100) {
-  .cart-panel {
-    overflow-y: auto;
-  }
-  .cart-lines {
-    flex: none !important;
-    overflow: visible !important;
-  }
+html.kb-open .cart-panel {
+  overflow-y: auto;
+}
+html.kb-open .cart-lines {
+  flex: none !important;
+  overflow: visible !important;
 }
 .cart-title {
   font-size: 1rem;

@@ -41,12 +41,10 @@ const emit = defineEmits<{
     grid-template-columns: repeat(4, 1fr);
   }
 }
-@media (max-width: 500px) and (min-aspect-ratio: 63/100) {
-  .product-grid {
-    grid-template-columns: 1fr;
-    gap: 0.375rem;
-    padding: 0.5rem 1rem !important;
-  }
+html.kb-open .product-grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+  gap: 0.375rem;
+  padding: 0.5rem 1rem !important;
 }
 .text-muted {
   color: var(--c-text-muted);

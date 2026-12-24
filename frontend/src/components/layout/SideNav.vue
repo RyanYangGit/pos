@@ -114,6 +114,9 @@ function handleUpdate() {
 </template>
 
 <style scoped>
+html.kb-open .sidenav {
+  overflow: hidden;
+}
 .sidenav {
   width: 5rem;
   background-color: var(--c-primary);
