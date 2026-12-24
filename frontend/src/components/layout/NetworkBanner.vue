@@ -7,7 +7,7 @@ const { isOnline } = useNetworkStatus()
 
 <template>
   <div
-    class="d-flex align-items-center gap-1 px-3 py-1 small fw-medium text-white"
+    class="hide-with-keyboard d-flex align-items-center gap-1 px-3 py-1 small fw-medium text-white"
     :class="isOnline ? 'banner-online' : 'banner-offline'"
   >
     <span class="status-dot rounded-circle" :class="isOnline ? 'dot-online' : 'dot-offline'" />

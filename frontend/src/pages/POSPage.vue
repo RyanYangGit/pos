@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { showToast, showSuccessToast, showFailToast } from 'vant'
 import { LOCALE } from '@/constants/locale'
 import { formatCurrency } from '@/utils/format'
@@ -111,9 +111,6 @@ function processScanBuffer(code: string) {
 }
 
 onMounted(() => {
-  nextTick(() => {
-    barcodeInputRef.value?.focus()
-  })
   document.addEventListener('keydown', onGlobalKeydown, true)
 })
 
@@ -220,7 +217,6 @@ function handleScannedCode(code: string) {
     showFailToast(`${LOCALE.barcodeNotFound}\n條碼: ${code}`)
     barcodeInput.value = ''
   }
-  nextTick(() => barcodeInputRef.value?.focus())
 }
 
 function handleBarcodeSubmit(e: KeyboardEvent) {
@@ -291,6 +287,7 @@ function handleCameraScanned(code: string) {
     </div>
 
     <CategoryTabs
+      class="hide-with-keyboard"
       :categories="activeCategories"
       :active-id="searchText ? null : activeCategoryId"
       @select="handleCategorySelect"
@@ -319,7 +316,7 @@ function handleCameraScanned(code: string) {
       position="bottom"
       round
       :duration="0"
-      :style="{ height: '80%' }"
+      class="cart-sheet"
     >
       <CartPanel
         :items="items"
@@ -422,6 +419,14 @@ function handleCameraScanned(code: string) {
 </template>
 
 <style scoped>
+.cart-sheet {
+  height: 80%;
+}
+@media (max-width: 500px) and (min-aspect-ratio: 63/100) {
+  .cart-sheet {
+    height: 100%;
+  }
+}
 .barcode-input {
   height: 44px;
   padding-left: 1rem;

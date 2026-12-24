@@ -70,6 +70,11 @@ body {
   height: 100%;
 }
 
+/* A narrow, unusually short screen is a phone with its keyboard open: leave the room to the list */
+@media (max-width: 500px) and (min-aspect-ratio: 63/100) {
+  .hide-with-keyboard { display: none !important; }
+}
+
 /* ── Utility Classes (replacing Tailwind) ── */
 .bg-primary { background: var(--c-primary) !important; }
 .bg-primary-light { background: var(--c-primary-light) !important; }

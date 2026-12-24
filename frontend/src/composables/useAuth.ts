@@ -1,7 +1,7 @@
 import { ref, computed, readonly } from 'vue'
 import { getDatabase } from '@/db'
 import { hashPin } from '@/utils/crypto'
-import { setToken, clearToken } from '@/utils/token'
+import { getToken, setToken, clearToken } from '@/utils/token'
 import type { UserDoc } from '@/db/schemas/user'
 import type { Role } from '@/constants/roles'
 
@@ -9,6 +9,7 @@ export type AuthScreen = 'loading' | 'login' | 'set-pin' | 'pin' | 'app'
 
 const authScreen = ref<AuthScreen>('loading')
 const currentUser = ref<UserDoc | null>(null)
+const sessionExpired = ref(false)
 
 export function useAuth() {
   const userRole = computed<Role | null>(() => currentUser.value?.role ?? null)
@@ -24,7 +25,7 @@ export function useAuth() {
     const users = await db.users.find().exec()
     console.log('[POS] init() users found:', users.length)
 
-    if (users.length > 0) {
+    if (users.length > 0 && getToken()) {
       const user = users[0]!
       const data = user.toJSON() as UserDoc
       currentUser.value = data
@@ -52,6 +53,7 @@ export function useAuth() {
   }) {
     // Store JWT
     setToken(userData.token)
+    sessionExpired.value = false
 
     const db = getDatabase()
     await db.users.find().remove()
@@ -103,6 +105,12 @@ export function useAuth() {
     authScreen.value = 'login'
   }
 
+  /** The server no longer accepts this login. Orders waiting to upload and the cart are kept. */
+  async function expireSession() {
+    sessionExpired.value = true
+    await logout()
+  }
+
   async function lock() {
     const role = currentUser.value?.role
     // Admin / super_admin don't use PIN lock
@@ -119,6 +127,7 @@ export function useAuth() {
   return {
     authScreen: readonly(authScreen),
     currentUser: readonly(currentUser),
+    sessionExpired: readonly(sessionExpired),
     userRole,
     userName,
     isSuperAdmin,
@@ -127,6 +136,7 @@ export function useAuth() {
     setPin,
     verifyPin,
     logout,
+    expireSession,
     lock,
   }
 }

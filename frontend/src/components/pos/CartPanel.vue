@@ -45,6 +45,11 @@ const cashOptions = computed(() => {
   const rounded = [100, 500, 1000].map(n => Math.ceil(total / n) * n)
   return [...new Set([total, ...rounded])].sort((a, b) => a - b)
 })
+// The keyboard takes a moment to open; then bring the field and the change below it into view
+function keepInView(e: Event) {
+  const field = e.target as HTMLElement
+  setTimeout(() => field.scrollIntoView({ block: 'center' }), 350)
+}
 function setReceived(e: Event) {
   const digits = (e.target as HTMLInputElement).value.replace(/\D/g, '')
   received.value = digits ? Number(digits) : null
@@ -63,7 +68,7 @@ async function handleConfirm() {
 </script>
 
 <template>
-  <div class="d-flex flex-column h-100">
+  <div class="cart-panel d-flex flex-column h-100">
     <!-- Header -->
     <div class="d-flex align-items-center justify-content-between px-3 py-3 border-bottom">
       <h2 class="fw-bold mb-0 cart-title">
@@ -79,7 +84,7 @@ async function handleConfirm() {
     </div>
 
     <!-- Items -->
-    <div ref="cartScrollRef" class="flex-grow-1 overflow-auto px-3">
+    <div ref="cartScrollRef" class="cart-lines flex-grow-1 overflow-auto px-3">
       <div v-if="items.length === 0" class="d-flex align-items-center justify-content-center h-100 small empty-text">
         {{ LOCALE.cartEmpty }}
       </div>
@@ -137,6 +142,7 @@ async function handleConfirm() {
             aria-label="實收金額"
             class="form-control note-input cash-input"
             @input="setReceived"
+            @focus="keepInView"
           />
         </div>
         <div v-if="change !== null" class="d-flex justify-content-between align-items-center mt-2 change-row">
@@ -171,6 +177,16 @@ async function handleConfirm() {
 </template>
 
 <style scoped>
+/* Keyboard open: scroll the whole sheet, the payment part alone is taller than the screen */
+@media (max-width: 500px) and (min-aspect-ratio: 63/100) {
+  .cart-panel {
+    overflow-y: auto;
+  }
+  .cart-lines {
+    flex: none !important;
+    overflow: visible !important;
+  }
+}
 .cart-title {
   font-size: 1rem;
   color: var(--c-text);

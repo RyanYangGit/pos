@@ -6,6 +6,7 @@ import App from './App.vue'
 import router, { installAuthGuard } from './router'
 import { initDatabase } from './db'
 import { useAuth } from './composables/useAuth'
+import { getToken } from './utils/token'
 import './styles/index.css'
 import 'vant/es/toast/style' // showToast() is called from code, so the resolver does not add its CSS
 
@@ -34,6 +35,19 @@ const updateSW = registerSW({
     }
   },
 })
+
+// Without this an expired login fails silently: products stay old and orders never upload
+const nativeFetch = window.fetch.bind(window)
+window.fetch = async (input, init) => {
+  const token = getToken()
+  const res = await nativeFetch(input, init)
+  const path = new URL(input instanceof Request ? input.url : input, location.href).pathname
+  // A late reply to a request made before logging in again must not end the new session
+  if (res.status === 401 && token && token === getToken() && path.startsWith('/api/') && path !== '/api/auth/login') {
+    void useAuth().expireSession()
+  }
+  return res
+}
 
 async function bootstrap() {
   if (navigator.storage?.persist) {

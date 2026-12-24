@@ -1,4 +1,4 @@
-import { ref, computed } from 'vue'
+import { ref, computed, watch } from 'vue'
 import type { ProductDoc } from '@/db/schemas/product'
 import { promoFreeCount, type Promo } from '@/utils/promo'
 
@@ -14,7 +14,18 @@ function chargeFor(item: CartItem): number {
   return item.unitPrice * (item.quantity - promoFreeCount(item, item.quantity))
 }
 
-const items = ref<CartItem[]>([])
+// Kept for this window only, so an app update that reloads the page does not empty the cart
+const CART_KEY = 'pos_cart'
+function savedCart(): CartItem[] {
+  try {
+    return JSON.parse(sessionStorage.getItem(CART_KEY) ?? '[]')
+  } catch {
+    return []
+  }
+}
+
+const items = ref<CartItem[]>(savedCart())
+watch(items, (v) => { sessionStorage.setItem(CART_KEY, JSON.stringify(v)) }, { deep: true, flush: 'sync' })
 
 export function useCart() {
   const totalItems = computed(() =>

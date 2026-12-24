@@ -4,7 +4,7 @@ import { showFailToast } from 'vant'
 import { LOCALE } from '@/constants/locale'
 import { useAuth } from '@/composables/useAuth'
 
-const { loginSuccess } = useAuth()
+const { loginSuccess, sessionExpired } = useAuth()
 
 const username = ref('')
 const password = ref('')
@@ -47,6 +47,10 @@ async function handleLogin() {
         <p class="text-muted mt-1">{{ LOCALE.loginTitle }}</p>
       </div>
 
+      <p v-if="sessionExpired" class="session-expired small text-center p-3 mb-3">
+        登入已過期，請重新登入。<br />還沒上傳的訂單都有保留，登入後會自動上傳。
+      </p>
+
       <form @submit.prevent="handleLogin" class="d-flex flex-column gap-3">
         <van-field
           v-model="username"
@@ -79,6 +83,11 @@ async function handleLogin() {
 </template>
 
 <style scoped>
+.session-expired {
+  border-radius: 10px;
+  background-color: #fff7ed;
+  color: #9a3412;
+}
 .login-page {
   --c-primary: #1a1a2e;
   --c-accent: #e94560;
