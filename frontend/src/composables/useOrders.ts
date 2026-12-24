@@ -70,6 +70,54 @@ async function pushOnce() {
   }
 }
 
+// Pull orders from server → merge into local DB (don't overwrite local unsynced orders)
+async function pullOnce() {
+  try {
+    const res = await fetch('/api/orders', { headers: authHeaders() })
+    if (!res.ok) return
+    const data: any[] = await res.json()
+    const db = getDatabase()
+
+    for (const o of data) {
+      // Upsert: server orders get merged into local DB
+      await db.orders.upsert({
+        id: o.id,
+        orderNumber: o.orderNumber,
+        items: o.items.map((i: any) => ({
+          productId: i.productId,
+          productName: i.productName,
+          unitPrice: i.unitPrice,
+          quantity: i.quantity,
+          subtotal: i.subtotal,
+          vendorId: i.vendorId ?? null,
+          vendorName: i.vendorName ?? null,
+        })),
+        totalAmount: o.totalAmount,
+        paymentMethod: o.paymentMethod,
+        note: o.note || null,
+        deviceId: o.deviceId,
+        createdAt: o.createdAt,
+        cancelledAt: o.cancelledAt || null,
+        syncedAt: Date.now(), // came from server, so it's synced
+      })
+    }
+  } catch { /* offline — use local data */ }
+}
+
+let pulling: Promise<void> | null = null
+
+/** Only one download runs at a time across all pages. */
+function pullFromServer(): Promise<void> {
+  pulling ??= pullOnce().finally(() => { pulling = null })
+  return pulling
+}
+
+// Full sync cycle: push first, then pull
+export async function syncOrders() {
+  await pushUnsyncedOrders()
+  await pullFromServer()
+}
+
 export function useOrders() {
   const orders = ref<OrderDoc[]>([])
   let unsub: (() => void) | null = null
@@ -83,46 +131,6 @@ export function useOrders() {
       orders.value = sorted
     })
     unsub = () => sub.unsubscribe()
-  }
-
-  // Pull orders from server → merge into local DB (don't overwrite local unsynced orders)
-  async function pullFromServer() {
-    try {
-      const res = await fetch('/api/orders', { headers: authHeaders() })
-      if (!res.ok) return
-      const data: any[] = await res.json()
-      const db = getDatabase()
-
-      for (const o of data) {
-        // Upsert: server orders get merged into local DB
-        await db.orders.upsert({
-          id: o.id,
-          orderNumber: o.orderNumber,
-          items: o.items.map((i: any) => ({
-            productId: i.productId,
-            productName: i.productName,
-            unitPrice: i.unitPrice,
-            quantity: i.quantity,
-            subtotal: i.subtotal,
-            vendorId: i.vendorId ?? null,
-            vendorName: i.vendorName ?? null,
-          })),
-          totalAmount: o.totalAmount,
-          paymentMethod: o.paymentMethod,
-          note: o.note || null,
-          deviceId: o.deviceId,
-          createdAt: o.createdAt,
-          cancelledAt: o.cancelledAt || null,
-          syncedAt: Date.now(), // came from server, so it's synced
-        })
-      }
-    } catch { /* offline — use local data */ }
-  }
-
-  // Full sync cycle: push first, then pull
-  async function syncOrders() {
-    await pushUnsyncedOrders()
-    await pullFromServer()
   }
 
   onMounted(() => {

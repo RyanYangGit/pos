@@ -4,10 +4,12 @@ import { getDatabase } from '@/db'
 import type { OrderDoc } from '@/db/schemas/order'
 import type { PaymentMethod } from '@/constants/payment'
 import { formatDateKey } from '@/utils/format'
+import { syncOrders } from './useOrders'
 
 export function useDailySales() {
   const orders = ref<OrderDoc[]>([])
   let sub: Subscription | null = null
+  let syncTimer: ReturnType<typeof setInterval> | null = null
 
   // Date range — defaults to today
   const today = new Date()
@@ -21,10 +23,14 @@ export function useDailySales() {
       .$.subscribe((docs: any[]) => {
         orders.value = docs.map((d: any) => d.toJSON() as OrderDoc)
       })
+    // This device may not have made the sales itself, so fetch them from the server
+    void syncOrders()
+    syncTimer = setInterval(syncOrders, 30_000)
   })
 
   onUnmounted(() => {
     sub?.unsubscribe()
+    if (syncTimer) clearInterval(syncTimer)
   })
 
   function dateToKey(d: Date): string {
