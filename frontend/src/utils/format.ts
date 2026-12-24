@@ -32,3 +32,8 @@ export function formatDateKey(timestamp: number): string {
 export function todayDateKey(): string {
   return formatDateKey(Date.now())
 }
+
+/** The server sends UTC times without a zone, which Date would otherwise read as local time. */
+export function parseServerTime(iso: string): Date {
+  return new Date(/(Z|[+-]\d{2}:?\d{2})$/.test(iso) ? iso : `${iso}Z`)
+}

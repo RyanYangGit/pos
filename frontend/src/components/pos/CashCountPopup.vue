@@ -3,6 +3,7 @@ import { ref, computed, watch } from 'vue'
 import { showSuccessToast, showFailToast } from 'vant'
 import { formatCurrency } from '@/utils/format'
 import { authHeaders } from '@/utils/token'
+import CashCountList, { type CashCountItem } from '@/components/dashboard/CashCountList.vue'
 
 const props = defineProps<{
   show: boolean
@@ -42,8 +43,27 @@ const denominations = [
   { label: '$1', model: coin1, unit: 1 },
 ]
 
+// Records are here as well as under reports, because cashiers have no reports page
+const showRecords = ref(false)
+const records = ref<CashCountItem[]>([])
+const recordsState = ref<'loading' | 'ready' | 'error'>('loading')
+
+async function openRecords() {
+  showRecords.value = true
+  recordsState.value = 'loading'
+  try {
+    const res = await fetch('/api/cash-counts?limit=100', { headers: authHeaders() })
+    if (!res.ok) throw new Error(String(res.status))
+    records.value = await res.json()
+    recordsState.value = 'ready'
+  } catch {
+    recordsState.value = 'error'
+  }
+}
+
 watch(() => props.show, (val) => {
   if (val) {
+    showRecords.value = false
     bill1000.value = 0
     bill500.value = 0
     bill100.value = 0
@@ -97,7 +117,21 @@ async function handleSave() {
     @update:show="emit('update:show', $event)"
   >
     <div class="px-4 pt-5 pb-4">
-      <h2 class="fw-bold text-center mb-3 title">點鈔記錄</h2>
+      <div class="d-flex gap-2 mb-3">
+        <button class="btn flex-fill tab-btn" :class="{ 'tab-btn--active': !showRecords }" @click="showRecords = false">點鈔</button>
+        <button class="btn flex-fill tab-btn" :class="{ 'tab-btn--active': showRecords }" @click="openRecords">點鈔紀錄</button>
+      </div>
+
+      <template v-if="showRecords">
+        <div v-if="recordsState === 'loading'" class="text-center py-5 small">載入中…</div>
+        <div v-else-if="recordsState === 'error'" class="text-center py-5 small">
+          讀不到紀錄，請確認網路
+          <button class="btn tab-btn d-block mx-auto mt-3" @click="openRecords">重試</button>
+        </div>
+        <CashCountList v-else :items="records" />
+      </template>
+
+      <template v-else>
 
       <div class="d-flex flex-column gap-2 mb-3">
         <div
@@ -143,14 +177,26 @@ async function handleSave() {
       >
         {{ saving ? '儲存中...' : '儲存記錄' }}
       </button>
+      </template>
     </div>
   </van-popup>
 </template>
 
 <style scoped>
-.title {
-  font-size: 1.125rem;
+.tab-btn {
+  min-height: 44px;
+  border: 1px solid var(--c-border);
+  border-radius: 10px;
+  background-color: #fff;
   color: var(--c-text);
+  font-weight: 600;
+}
+.tab-btn--active,
+.tab-btn--active:hover,
+.tab-btn--active:active {
+  border-color: var(--c-primary);
+  background-color: var(--c-primary);
+  color: #fff;
 }
 .denom-row {
   padding: 6px 0;

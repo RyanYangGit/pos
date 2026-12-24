@@ -3,6 +3,7 @@ import { ref, onMounted } from 'vue'
 import { showConfirmDialog, showSuccessToast, showFailToast } from 'vant'
 import { useAuth } from '@/composables/useAuth'
 import { useSync } from '@/composables/useSync'
+import { parseServerTime } from '@/utils/format'
 import { authHeaders } from '@/utils/token'
 import { getDatabase } from '@/db'
 import { exportOrdersCsv, exportAllJson, importJson } from '@/services/export'
@@ -239,7 +240,7 @@ async function loadCashCounts() {
 }
 
 function formatCashTime(isoStr: string): string {
-  const d = new Date(isoStr)
+  const d = parseServerTime(isoStr)
   const mm = String(d.getMonth() + 1).padStart(2, '0')
   const dd = String(d.getDate()).padStart(2, '0')
   const hh = String(d.getHours()).padStart(2, '0')
@@ -305,7 +306,7 @@ function formatAuditChanges(changesJson: string): string {
 }
 
 function formatAuditTime(isoStr: string): string {
-  const d = new Date(isoStr)
+  const d = parseServerTime(isoStr)
   const mm = String(d.getMonth() + 1).padStart(2, '0')
   const dd = String(d.getDate()).padStart(2, '0')
   const hh = String(d.getHours()).padStart(2, '0')

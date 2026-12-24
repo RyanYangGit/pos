@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { formatCurrency } from '@/utils/format'
+import { formatCurrency, parseServerTime } from '@/utils/format'
 
 export interface CashCountItem {
   id: string
@@ -21,7 +21,7 @@ defineProps<{
 }>()
 
 function formatTime(isoStr: string): string {
-  const d = new Date(isoStr)
+  const d = parseServerTime(isoStr)
   const mm = String(d.getMonth() + 1).padStart(2, '0')
   const dd = String(d.getDate()).padStart(2, '0')
   const hh = String(d.getHours()).padStart(2, '0')
