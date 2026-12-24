@@ -1,4 +1,5 @@
 import type { WorkBook } from 'xlsx'
+import { restoreEan13 } from './barcode'
 
 export const SAMPLE_PRODUCT_NAME = '範例商品'
 
@@ -7,6 +8,7 @@ export interface ImportRow {
   price: number
   stock: number | null
   barcode: string | null
+  selfCode: string | null  // in-house code, when the full barcode is on the line below
   category: string | null
   vendor: string | null
   image: Blob | null
@@ -39,12 +41,25 @@ export async function parseProductExcel(data: Uint8Array): Promise<ParsedProduct
   const rows: ImportRow[] = []
   const unnamed: number[] = []
   const badPrice: number[] = []
+  let previousLine = -1 // table line of the last product read
 
   for (let i = 1; i < table.length; i++) {
     const row = table[i]!
     const sheetRow = firstRow + i
     const text = (c: number) => (c >= 0 ? String(row[c] ?? '').trim() : '')
     const name = text(cols.name)
+    const image = images.byRow.get(sheetRow) ?? null
+    const previous = rows[rows.length - 1]
+    // A line with nothing but a barcode belongs to the product above: that line holds the
+    // in-house code, this one the full barcode
+    if (!name && text(cols.barcode) && previous && previousLine === i - 1
+      && row.every((v, c) => c === cols.barcode || String(v).trim() === '')) {
+      previous.selfCode = previous.barcode
+      previous.barcode = restoreEan13(text(cols.barcode))
+      previous.image ??= image
+      images.byRow.delete(sheetRow)
+      continue
+    }
     if (!name) {
       if (row.some(v => String(v).trim() !== '')) unnamed.push(sheetRow + 1)
       continue
@@ -59,11 +74,13 @@ export async function parseProductExcel(data: Uint8Array): Promise<ParsedProduct
       price: Math.round(price) || 0,
       // blank means unlimited; 0 is a real quantity
       stock: text(cols.stock) === '' || !Number.isFinite(stock) ? null : Math.round(stock),
-      barcode: text(cols.barcode) || null,
+      barcode: restoreEan13(text(cols.barcode)) || null,
+      selfCode: null,
       category: text(cols.category) || null,
       vendor: text(cols.vendor) || null,
-      image: images.byRow.get(sheetRow) ?? null,
+      image,
     })
+    previousLine = i
     images.byRow.delete(sheetRow)
   }
 

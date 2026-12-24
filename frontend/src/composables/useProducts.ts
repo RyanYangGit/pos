@@ -1,3 +1,4 @@
+import { barcodeKey, findByCodes } from '@/utils/barcode'
 import { ref, onMounted, onUnmounted } from 'vue'
 import { getDatabase } from '@/db'
 import { authHeaders } from '@/utils/token'
@@ -147,8 +148,8 @@ export function useProducts() {
   }
 
   function findByBarcode(code: string): ProductDoc | undefined {
-    const normalized = code.replace(/^0+/, '')
-    return products.value.find(p => p.barcode && p.barcode.replace(/^0+/, '') === normalized && p.isActive)
+    const key = barcodeKey(code)
+    return products.value.find(p => p.barcode && barcodeKey(p.barcode) === key && p.isActive)
   }
 
   /** Active products whose barcode or name contains the text; barcodes ending with it come first. */
@@ -162,7 +163,7 @@ export function useProducts() {
 
   async function importProducts(rows: Array<{
     name: string; price: number; stock: number | null
-    barcode: string | null; categoryId: string
+    barcode: string | null; selfCode?: string | null; categoryId: string
     vendorId?: string  // set only when the row names a vendor
     image?: Blob | null
   }>, options: {
@@ -177,7 +178,7 @@ export function useProducts() {
     const failedImages: string[] = [] // product saved, picture not
     for (const [i, row] of rows.entries()) {
       const existing = row.barcode
-        ? products.value.find(p => p.barcode === row.barcode)
+        ? findByCodes(products.value, row.barcode, row.selfCode)
         : products.value.find(p => p.name === row.name)
       let id: string | null
       if (existing && options.imagesOnlyForExisting) {
