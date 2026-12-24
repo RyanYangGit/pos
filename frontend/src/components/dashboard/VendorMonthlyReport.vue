@@ -69,7 +69,8 @@ async function exportExcel() {
         [],
         // The free column only appears when something was given away
         ['品名', '價格', '數量', ...(g.total_free ? ['其中贈送'] : []), '總價'],
-        ...g.items.map(l => [l.name, l.price, l.quantity, ...(g.total_free ? [l.free] : []), l.total]),
+        // A discount line has no price or quantity, only an amount
+        ...g.items.map(l => [l.name, l.quantity ? l.price : '', l.quantity || '', ...(g.total_free ? [l.free] : []), l.total]),
         ['合計', '', g.total_quantity, ...(g.total_free ? [g.total_free] : []), g.total_amount],
       ]
       const ws = XLSX.utils.aoa_to_sheet(rows)
@@ -135,8 +136,8 @@ async function exportExcel() {
           <tbody>
             <tr v-for="l in g.items" :key="`${l.name}|${l.price}`">
               <td class="text-start">{{ l.name }}</td>
-              <td class="text-end num">{{ formatCurrency(l.price) }}</td>
-              <td class="text-end num">{{ l.quantity }}<div v-if="l.free" class="free-note">含贈 {{ l.free }}</div></td>
+              <td class="text-end num">{{ l.quantity ? formatCurrency(l.price) : '' }}</td>
+              <td class="text-end num">{{ l.quantity || '' }}<div v-if="l.free" class="free-note">含贈 {{ l.free }}</div></td>
               <td class="text-end num">{{ formatCurrency(l.total) }}</td>
             </tr>
           </tbody>

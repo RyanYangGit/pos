@@ -4,6 +4,7 @@ import { LOCALE } from '@/constants/locale'
 import { PAYMENT_METHODS, type PaymentMethod } from '@/constants/payment'
 import type { CartItem as CartItemType } from '@/composables/useCart'
 import { formatCurrency } from '@/utils/format'
+import { noteDiscount } from '@/utils/discount'
 import CartItem from './CartItem.vue'
 
 const props = defineProps<{
@@ -33,15 +34,17 @@ const emit = defineEmits<{
 const selectedPayment = ref<PaymentMethod>('cash')
 const note = ref('')
 const loading = ref(false)
+const discount = computed(() => noteDiscount(note.value))
+const payable = computed(() => props.totalAmount - discount.value)
 
 // Cash received is only a change calculator; checkout works without it
 const received = ref<number | null>(null)
 const change = computed(() =>
-  selectedPayment.value === 'cash' && received.value !== null ? received.value - props.totalAmount : null
+  selectedPayment.value === 'cash' && received.value !== null ? received.value - payable.value : null
 )
 // Exact amount, then the next round 100 / 500 / 1000 a customer would hand over
 const cashOptions = computed(() => {
-  const total = props.totalAmount
+  const total = Math.max(0, payable.value)
   const rounded = [100, 500, 1000].map(n => Math.ceil(total / n) * n)
   return [...new Set([total, ...rounded])].sort((a, b) => a - b)
 })
@@ -54,14 +57,18 @@ function setReceived(e: Event) {
   const digits = (e.target as HTMLInputElement).value.replace(/\D/g, '')
   received.value = digits ? Number(digits) : null
 }
-watch(() => props.items.length, (n) => { if (n === 0) received.value = null })
+// The note may hold a discount, so it stays until the sale is done (LINE Pay can still be called off)
+watch(() => props.items.length, (n) => {
+  if (n > 0) return
+  received.value = null
+  note.value = ''
+})
 
 async function handleConfirm() {
   loading.value = true
   emit('confirm', selectedPayment.value, note.value, Math.max(0, change.value ?? 0))
   setTimeout(() => {
     loading.value = false
-    note.value = ''
     selectedPayment.value = 'cash'
   }, 500)
 }
@@ -100,10 +107,19 @@ async function handleConfirm() {
 
     <!-- Footer: Payment + Confirm -->
     <div class="border-top p-3 bg-white">
+      <!-- Discount written in the note -->
+      <div v-if="items.length > 0 && discount > 0" class="d-flex justify-content-between mb-1 note-discount">
+        <template v-if="payable >= 0">
+          <span>優惠（原價 {{ formatCurrency(totalAmount) }}）</span>
+          <span>−{{ formatCurrency(discount) }}</span>
+        </template>
+        <span v-else class="change-short">優惠 {{ formatCurrency(discount) }} 超過合計，請改備註</span>
+      </div>
+
       <!-- Total -->
       <div class="d-flex align-items-center justify-content-between mb-3">
         <span class="fw-medium total-label">{{ LOCALE.total }}</span>
-        <span class="fw-bold total-amount">{{ formatCurrency(totalAmount) }}</span>
+        <span class="fw-bold total-amount">{{ formatCurrency(Math.max(0, payable)) }}</span>
       </div>
 
       <!-- Payment Methods -->
@@ -132,7 +148,7 @@ async function handleConfirm() {
             :class="received === amount ? 'payment-active' : 'payment-inactive'"
             @click="received = received === amount ? null : amount"
           >
-            {{ amount === totalAmount ? '剛好' : amount }}
+            {{ amount === payable ? '剛好' : amount }}
           </button>
           <input
             :value="received ?? ''"
@@ -158,7 +174,7 @@ async function handleConfirm() {
         <input
           v-model="note"
           type="text"
-          :placeholder="LOCALE.notePlaceholder"
+          placeholder="備註，打 -100 就折 100 元"
           class="form-control note-input"
         />
       </div>
@@ -167,10 +183,10 @@ async function handleConfirm() {
       <button
         class="btn w-100 fw-bold confirm-btn"
         :class="items.length > 0 ? 'btn-confirm-active' : 'btn-confirm-disabled'"
-        :disabled="items.length === 0 || loading"
+        :disabled="items.length === 0 || loading || payable < 0"
         @click="handleConfirm"
       >
-        {{ loading ? '...' : `${LOCALE.confirm} ${totalAmount > 0 ? formatCurrency(totalAmount) : ''}` }}
+        {{ loading ? '...' : `${LOCALE.confirm} ${items.length > 0 ? formatCurrency(Math.max(0, payable)) : ''}` }}
       </button>
     </div>
   </div>
@@ -198,6 +214,11 @@ html.kb-open .cart-lines {
 }
 .empty-text {
   color: var(--c-text-muted);
+}
+.note-discount {
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: #15803d;
 }
 .total-label {
   font-size: 1rem;

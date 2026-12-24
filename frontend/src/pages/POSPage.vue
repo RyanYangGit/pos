@@ -9,6 +9,7 @@ import { useCategories } from '@/composables/useCategories'
 import { useProducts } from '@/composables/useProducts'
 import { useCart, type CartItem } from '@/composables/useCart'
 import { promoLabel, promoFreeCount, promoMissing } from '@/utils/promo'
+import { noteDiscount } from '@/utils/discount'
 import { useOrders } from '@/composables/useOrders'
 import { useVendors } from '@/composables/useVendors'
 import CategoryTabs from '@/components/pos/CategoryTabs.vue'
@@ -154,7 +155,8 @@ function handleDecrement(productId: string) {
 let checkingOut = false // a second tap must never create a second order
 
 async function handleConfirmCheckout(paymentMethod: PaymentMethod, note: string, change: number) {
-  if (checkingOut || items.value.length === 0) return
+  const discount = noteDiscount(note)
+  if (checkingOut || items.value.length === 0 || discount > totalAmount.value) return
   // LINE Pay: show confirmation modal instead of immediately creating order
   if (paymentMethod === 'line_pay') {
     linePayPendingNote.value = note
@@ -165,7 +167,7 @@ async function handleConfirmCheckout(paymentMethod: PaymentMethod, note: string,
 
   checkingOut = true
   try {
-    await createOrder(getItems(), totalAmount.value, paymentMethod, note)
+    await createOrder(getItems(), totalAmount.value, paymentMethod, note, discount)
     clearCart()
     showCartSheet.value = false
     if (change > 0) showSuccessToast({ message: `${LOCALE.checkoutSuccess}\n找零 ${formatCurrency(change)}`, duration: 5000 })
@@ -182,7 +184,7 @@ async function handleLinePayConfirmed() {
   if (checkingOut || items.value.length === 0) return
   checkingOut = true
   try {
-    await createOrder(getItems(), totalAmount.value, 'line_pay', linePayPendingNote.value)
+    await createOrder(getItems(), totalAmount.value, 'line_pay', linePayPendingNote.value, noteDiscount(linePayPendingNote.value))
     clearCart()
     showLinePayConfirm.value = false
     showSuccessToast('LINE Pay 收款成功！')
@@ -406,7 +408,7 @@ function handleCameraScanned(code: string) {
   <!-- LINE Pay confirmation modal -->
   <LinePayConfirmModal
     v-model:show="showLinePayConfirm"
-    :total-amount="totalAmount"
+    :total-amount="totalAmount - noteDiscount(linePayPendingNote)"
     @confirm="handleLinePayConfirmed"
     @cancel="handleLinePayCancelled"
   />

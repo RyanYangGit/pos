@@ -6,6 +6,7 @@ import type { CartItem } from './useCart'
 import type { PaymentMethod } from '@/constants/payment'
 import { generateId, generateOrderNumber } from '@/utils/id'
 import { todayDateKey } from '@/utils/format'
+import { discountLines } from '@/utils/discount'
 
 const UPLOAD_TIMEOUT_MS = 15_000
 let pushing: Promise<void> | null = null
@@ -151,6 +152,7 @@ export function useOrders() {
     totalAmount: number,
     paymentMethod: PaymentMethod,
     note?: string,
+    discount = 0,
   ): Promise<OrderDoc> {
     const db = getDatabase()
 
@@ -179,18 +181,19 @@ export function useOrders() {
       lastOrderDate: today,
     })
 
+    const lines = cartItems.map(item => ({
+      productId: item.productId,
+      productName: item.productName,
+      unitPrice: item.unitPrice,
+      quantity: item.quantity,
+      subtotal: item.subtotal,
+      ...vendorOf.get(item.productId),
+    }))
     const order: OrderDoc = {
       id: generateId(),
       orderNumber,
-      items: cartItems.map(item => ({
-        productId: item.productId,
-        productName: item.productName,
-        unitPrice: item.unitPrice,
-        quantity: item.quantity,
-        subtotal: item.subtotal,
-        ...vendorOf.get(item.productId),
-      })),
-      totalAmount,
+      items: [...lines, ...discountLines(lines, discount)],
+      totalAmount: totalAmount - discount,
       paymentMethod,
       note: note || null,
       deviceId: settings.deviceName,

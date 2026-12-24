@@ -78,6 +78,7 @@ export function useDailySales() {
     const map: Record<string, { name: string; quantity: number; revenue: number }> = {}
     for (const order of filteredOrders.value) {
       for (const item of order.items) {
+        if (!item.productId) continue // discount line
         if (!map[item.productId]) {
           map[item.productId] = { name: item.productName, quantity: 0, revenue: 0 }
         }

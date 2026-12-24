@@ -41,13 +41,13 @@ const showDeleteConfirm = ref(false)
       <div v-else class="mb-3"></div>
 
       <div class="d-flex flex-column gap-2 mb-4">
-        <div v-for="item in order.items" :key="item.productId" class="d-flex align-items-center justify-content-between py-2 border-bottom">
+        <div v-for="(item, idx) in order.items" :key="idx" class="d-flex align-items-center justify-content-between py-2 border-bottom">
           <div>
             <div class="small fw-medium text-primary">{{ item.productName }}</div>
-            <div class="extra-small text-muted">{{ formatCurrency(item.unitPrice) }} x {{ item.quantity }}</div>
+            <div v-if="item.productId" class="extra-small text-muted">{{ formatCurrency(item.unitPrice) }} x {{ item.quantity }}</div>
             <div v-if="lineFreeCount(item)" class="extra-small line-discount">優惠（送 {{ lineFreeCount(item) }} 個） −{{ formatCurrency(item.unitPrice * item.quantity - item.subtotal) }}</div>
           </div>
-          <span class="small fw-bold">{{ formatCurrency(item.subtotal) }}</span>
+          <span class="small fw-bold" :class="{ 'line-discount': item.subtotal < 0 }">{{ item.subtotal < 0 ? '−' : '' }}{{ formatCurrency(Math.abs(item.subtotal)) }}</span>
         </div>
       </div>
 
