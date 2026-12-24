@@ -13,12 +13,12 @@ const emit = defineEmits<{
   scanned: [code: string]
 }>()
 
-// Accept every common label type: some vendors use numbers without a valid EAN check digit,
+// Accept every common 1D label type: some vendors use numbers without a valid EAN check digit,
 // which cannot be printed as EAN-13. A misread is harmless, as the whole code must match a product.
+// No QR codes or other 2D types: product packaging carries unrelated ones.
 const READER_OPTIONS: ReaderOptions = {
   formats: [
     'EAN13', 'EAN8', 'UPCA', 'UPCE', 'Code128', 'Code39', 'Code93', 'Codabar', 'ITF', 'DataBar',
-    'QRCode', 'DataMatrix',
   ],
   tryHarder: true,
   tryRotate: true,
