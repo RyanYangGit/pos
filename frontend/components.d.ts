@@ -17,6 +17,7 @@ declare module 'vue' {
     CategoryTabs: typeof import('./src/components/pos/CategoryTabs.vue')['default']
     CheckoutModal: typeof import('./src/components/pos/CheckoutModal.vue')['default']
     DailySummary: typeof import('./src/components/dashboard/DailySummary.vue')['default']
+    DateRangeSelector: typeof import('./src/components/dashboard/DateRangeSelector.vue')['default']
     LinePayConfirmModal: typeof import('./src/components/pos/LinePayConfirmModal.vue')['default']
     NetworkBanner: typeof import('./src/components/layout/NetworkBanner.vue')['default']
     OrderDetail: typeof import('./src/components/order/OrderDetail.vue')['default']
@@ -46,6 +47,6 @@ declare module 'vue' {
     VanTabbar: typeof import('vant/es')['Tabbar']
     VanTabbarItem: typeof import('vant/es')['TabbarItem']
     VanTabs: typeof import('vant/es')['Tabs']
-    VendorMonthlyReport: typeof import('./src/components/dashboard/VendorMonthlyReport.vue')['default']
+    VendorReport: typeof import('./src/components/dashboard/VendorReport.vue')['default']
   }
 }

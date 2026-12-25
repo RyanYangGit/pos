@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { ref, computed, watch } from 'vue'
+import { ref, computed, watch, onUnmounted } from 'vue'
 import { showFailToast } from 'vant'
 import { formatCurrency } from '@/utils/format'
 import { authHeaders } from '@/utils/token'
 import { useVendors } from '@/composables/useVendors'
+import DateRangeSelector from './DateRangeSelector.vue'
 
 interface Line { name: string; price: number; quantity: number; free: number; total: number }
 interface VendorGroup {
@@ -17,45 +18,49 @@ interface VendorGroup {
 
 const { vendors } = useVendors()
 
-function monthKey(d: Date) {
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
-}
-
-const month = ref(monthKey(new Date()))
+const startDate = ref(new Date())
+const endDate = ref(new Date())
 const vendorId = ref('')  // '' = all vendors
 const groups = ref<VendorGroup[]>([])
 const loading = ref(false)
 const error = ref('')
 
-const isCurrentMonth = computed(() => month.value === monthKey(new Date()))
-const monthLabel = computed(() => {
-  const [y, m] = month.value.split('-')
-  return `${y} 年 ${Number(m)} 月`
-})
-
-function shiftMonth(delta: number) {
-  const [y, m] = month.value.split('-').map(Number)
-  month.value = monthKey(new Date(y!, m! - 1 + delta, 1))
+function dateKey(d: Date) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 
-async function load() {
-  loading.value = true
-  error.value = ''
+const startKey = computed(() => dateKey(startDate.value))
+const endKey = computed(() => dateKey(endDate.value))
+const rangeKey = computed(() => startKey.value === endKey.value ? startKey.value : `${startKey.value}_${endKey.value}`)
+const rangeLabel = computed(() => rangeKey.value.replace(/-/g, '/').replace('_', ' ~ '))
+
+let latest = 0
+async function load(quiet = false) {
+  const mine = ++latest // answers to earlier choices are dropped
+  if (!quiet) loading.value = true
   try {
-    const params = new URLSearchParams({ month: month.value })
+    const params = new URLSearchParams({ start_date: startKey.value, end_date: endKey.value })
     if (vendorId.value) params.set('vendor_id', vendorId.value)
-    const res = await fetch(`/api/reports/vendor-monthly?${params}`, { headers: authHeaders() })
+    const res = await fetch(`/api/reports/vendors?${params}`, { headers: authHeaders() })
     if (!res.ok) throw new Error()
-    groups.value = (await res.json()).vendors
+    const { vendors: rows } = await res.json()
+    if (mine !== latest) return
+    groups.value = rows
+    error.value = ''
   } catch {
+    if (mine !== latest || quiet) return // a failed refresh keeps what is shown
     groups.value = []
-    error.value = '需要網路連線才能查看廠商月報'
+    error.value = '需要網路連線才能查看廠商報表'
   } finally {
-    loading.value = false
+    if (mine === latest) loading.value = false
   }
 }
 
-watch([month, vendorId], load, { immediate: true })
+watch([startKey, endKey, vendorId], () => load(), { immediate: true })
+
+// Keep up with the totals above, which refresh at the same pace
+const timer = setInterval(() => { if (!loading.value) void load(true) }, 30_000)
+onUnmounted(() => clearInterval(timer))
 
 async function exportExcel() {
   if (groups.value.length === 0) return
@@ -65,7 +70,7 @@ async function exportExcel() {
     const usedNames = new Set<string>()
     for (const g of groups.value) {
       const rows: (string | number)[][] = [
-        [`${g.vendor_name}　${monthLabel.value}銷售報表`],
+        [`${g.vendor_name}　${rangeLabel.value}　銷售報表`],
         [],
         // The free column only appears when something was given away
         ['品名', '價格', '數量', ...(g.total_free ? ['其中贈送'] : []), '總價'],
@@ -82,7 +87,7 @@ async function exportExcel() {
       XLSX.utils.book_append_sheet(wb, ws, name)
     }
     const who = groups.value.length === 1 ? groups.value[0]!.vendor_name : '全部廠商'
-    XLSX.writeFile(wb, `${who}_${month.value}_銷售報表.xlsx`)
+    XLSX.writeFile(wb, `${who}_${rangeKey.value}_銷售報表.xlsx`)
   } catch {
     showFailToast('匯出失敗')
   }
@@ -92,17 +97,13 @@ async function exportExcel() {
 <template>
   <div class="vendor-report bg-white rounded p-3">
     <div class="d-flex align-items-center justify-content-between mb-3">
-      <h3 class="small fw-bold text-primary mb-0">廠商月報</h3>
+      <h3 class="small fw-bold text-primary mb-0">廠商報表</h3>
       <button class="btn-export extra-small" :disabled="groups.length === 0" @click="exportExcel">
         <van-icon name="down" size="12" /> 匯出 Excel
       </button>
     </div>
 
-    <div class="d-flex align-items-center justify-content-center gap-3 mb-3">
-      <button class="btn-month" aria-label="上個月" @click="shiftMonth(-1)">‹</button>
-      <span class="small fw-medium text-primary month-label">{{ monthLabel }}</span>
-      <button class="btn-month" aria-label="下個月" :disabled="isCurrentMonth" @click="shiftMonth(1)">›</button>
-    </div>
+    <DateRangeSelector v-model:start="startDate" v-model:end="endDate" class="mb-3" />
 
     <div v-if="vendors.length > 1" class="d-flex flex-wrap gap-2 mb-3">
       <button class="chip" :class="{ 'chip--active': vendorId === '' }" @click="vendorId = ''">全部廠商</button>
@@ -117,7 +118,7 @@ async function exportExcel() {
 
     <div v-if="loading" class="text-center py-3 text-muted small">載入中…</div>
     <div v-else-if="error" class="text-center py-3 text-muted small">{{ error }}</div>
-    <div v-else-if="groups.length === 0" class="text-center py-3 text-muted small">這個月沒有銷售</div>
+    <div v-else-if="groups.length === 0" class="text-center py-3 text-muted small">這段時間沒有銷售</div>
     <div v-else class="d-flex flex-column gap-4">
       <div v-for="g in groups" :key="g.vendor_id ?? 'none'">
         <div class="d-flex justify-content-between align-items-baseline mb-2">
@@ -177,21 +178,7 @@ async function exportExcel() {
 .text-muted { color: var(--c-text-muted) !important; }
 .text-accent { color: var(--c-accent); }
 .extra-small { font-size: 0.75rem; }
-.fw-medium { font-weight: 500; }
 .num { font-variant-numeric: tabular-nums; white-space: nowrap; }
-.month-label { min-width: 7em; text-align: center; }
-
-.btn-month {
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
-  border: 1px solid var(--c-border);
-  background: #fff;
-  color: var(--c-text);
-  font-size: 1.125rem;
-  line-height: 1;
-}
-.btn-month:disabled { opacity: 0.35; }
 
 .btn-export {
   border: 1px solid #4ade80;

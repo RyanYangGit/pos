@@ -446,7 +446,7 @@ async function handleDeleteCategory(id: string) {
               <van-icon name="delete-o" size="18" />
             </button>
           </div>
-          <div class="extra-small text-muted px-1">每個商品屬於一個廠商；報表頁的「廠商月報」會依廠商分開計算。</div>
+          <div class="extra-small text-muted px-1">每個商品屬於一個廠商；報表頁的「廠商報表」會依廠商分開計算。</div>
         </div>
       </van-tab>
       <van-tab v-if="isAdmin" :title="LOCALE.categoryManage">

@@ -7,7 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.order import Order, OrderItem
 from app.models.vendor import Vendor
 
-# The store operates in Taiwan; month boundaries follow local time.
+# The store operates in Taiwan; day and month boundaries follow local time.
 TAIPEI = timezone(timedelta(hours=8))
 UNASSIGNED = "未指定廠商"
 
@@ -21,14 +21,25 @@ def month_range_ms(month: str) -> tuple[int, int]:
     return int(start.timestamp() * 1000), int(end.timestamp() * 1000)
 
 
-async def get_vendor_monthly_report(
+def date_range_ms(start_date: str, end_date: str) -> tuple[int, int]:
+    """Both days are included."""
+    try:
+        start = datetime.strptime(start_date, "%Y-%m-%d").replace(tzinfo=TAIPEI)
+        end = datetime.strptime(end_date, "%Y-%m-%d").replace(tzinfo=TAIPEI) + timedelta(days=1)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="日期格式應為 YYYY-MM-DD")
+    if end <= start:
+        raise HTTPException(status_code=400, detail="結束日期不可早於開始日期")
+    return int(start.timestamp() * 1000), int(end.timestamp() * 1000)
+
+
+async def get_vendor_report(
     db: AsyncSession,
     company_id: str,
-    month: str,
+    start_ms: int,
+    end_ms: int,
     vendor_id: str | None = None,
-) -> dict:
-    start_ms, end_ms = month_range_ms(month)
-
+) -> list[dict]:
     query = (
         select(OrderItem)
         .join(Order, Order.id == OrderItem.order_id)
@@ -73,4 +84,4 @@ async def get_vendor_monthly_report(
             "total_free": sum(l["free"] for l in lines),
             "total_amount": sum(l["total"] for l in lines),
         })
-    return {"month": month, "vendors": result}
+    return result
