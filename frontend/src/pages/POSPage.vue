@@ -58,8 +58,14 @@ const activeCategories = computed(() =>
 )
 
 // --- Bluetooth scanner: global keystroke capture ---
+// Keys normally arrive <50ms apart, but Bluetooth can stall in the middle of a code when the
+// 2.4GHz band is busy (weak Wi-Fi, many devices). Gaps are measured with the event's own time, so a
+// busy page does not count as a gap.
+const SCAN_BURST_GAP_MS = 100
+const SCAN_STALL_MS = 1500
 let scanBuffer = ''
-let scanTimeout: ReturnType<typeof setTimeout> | null = null
+let burstStart = 0 // where the keys after the last pause begin in scanBuffer
+let lastKeyAt = 0
 const scannerConnected = ref(false)
 let scannerDisconnectTimer: ReturnType<typeof setTimeout> | null = null
 
@@ -81,16 +87,25 @@ function onGlobalKeydown(e: KeyboardEvent) {
   const isOtherInput = (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA') && !isBarInput
   if (isOtherInput) return
 
+  const gap = e.timeStamp - lastKeyAt
+  if (gap > SCAN_STALL_MS) scanBuffer = ''
+  if (!scanBuffer || gap > SCAN_BURST_GAP_MS) burstStart = scanBuffer.length
+
   if (e.key === 'Enter') {
-    if (scanBuffer.length >= 4) {
-      // Looks like a barcode scanner burst — stop event so input's @keydown.enter won't fire again
-      e.preventDefault()
-      e.stopImmediatePropagation()
-      markScannerActive()
-      processScanBuffer(scanBuffer)
-    }
+    const whole = scanBuffer.trim()
+    const burst = scanBuffer.slice(burstStart).trim()
     scanBuffer = ''
-    if (scanTimeout) clearTimeout(scanTimeout)
+    if (!whole) return
+    // In the barcode box slow keys may be a person typing: unless the last burst is a product or the
+    // whole text, leave Enter to the box, which looks up everything in it.
+    if (isBarInput && (burst.length < 4 || (!findByBarcode(burst) && searchText.value !== burst))) return
+    // Stop the event so it neither submits the box again nor presses a focused button
+    e.preventDefault()
+    e.stopImmediatePropagation()
+    if (whole.length < 4) return
+    markScannerActive()
+    // The start may be left over from an earlier scan that was cut off
+    handleScannedCode(isBarInput || (!findByBarcode(whole) && findByBarcode(burst)) ? burst : whole)
     return
   }
 
@@ -99,16 +114,8 @@ function onGlobalKeydown(e: KeyboardEvent) {
     // If focus is not on barcode input, prevent default to avoid typing elsewhere
     if (!isBarInput) e.preventDefault()
     scanBuffer += e.key
-    // Reset buffer after 100ms of no input (scanner sends chars <50ms apart)
-    if (scanTimeout) clearTimeout(scanTimeout)
-    scanTimeout = setTimeout(() => { scanBuffer = '' }, 100)
+    lastKeyAt = e.timeStamp
   }
-}
-
-function processScanBuffer(code: string) {
-  const trimmed = code.trim()
-  if (!trimmed) return
-  handleScannedCode(trimmed)
 }
 
 onMounted(() => {
@@ -117,7 +124,6 @@ onMounted(() => {
 
 onUnmounted(() => {
   document.removeEventListener('keydown', onGlobalKeydown, true)
-  if (scanTimeout) clearTimeout(scanTimeout)
   if (scannerDisconnectTimer) clearTimeout(scannerDisconnectTimer)
 })
 
@@ -240,6 +246,7 @@ function handleBarcodeSubmit(e: KeyboardEvent) {
     showToast(`有 ${matches.length} 個符合，請點選商品或繼續輸入`)
   } else {
     showFailToast(`${LOCALE.barcodeNotFound}\n${code}`)
+    if (/^\d{8,}$/.test(code)) barcodeInput.value = '' // a full code: do not let the next scan add to it
   }
 }
 
