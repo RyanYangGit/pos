@@ -71,20 +71,33 @@ async function pushOnce() {
   }
 }
 
+// Sales are saved on this device and uploaded at once, so downloads are only for what other devices
+// did: every half day on the checkout page, and when someone opens the orders or report page.
+//  due   = today's orders, only if the last download is half a day old
+//  today = today's orders now
+//  all   = every order (also the first time on this device or company)
+type PullScope = 'due' | 'today' | 'all'
+const PULL_EVERY_MS = 12 * 3600_000
 const PULL_OVERLAP_MS = 3600_000 // allows for clock differences and orders that arrived late
-let pulledAt = 0 // start of the last successful download; 0 = none since the app opened
 
-// Pull orders from server → merge into local DB (don't overwrite local unsynced orders).
-// The first download fetches every order, later ones only today's and anything since the last one.
-async function pullOnce(everything: boolean) {
+async function pullOnce(scope: PullScope) {
+  const db = getDatabase()
   const startedAt = Date.now()
   try {
+    // How far this device is up to date is remembered with the orders, across restarts
+    const settings = await db.app_settings.findOne('default').exec()
+    const user = (await db.users.find().exec())[0]
+    if (!settings || !user) return
+    const pulledFor = user.companyId ?? user.id
+    const pulledAt = settings.ordersPulledFor === pulledFor ? settings.ordersPulledAt ?? 0 : 0
+    if (scope === 'due' && startedAt >= pulledAt && startedAt - pulledAt < PULL_EVERY_MS) return
+
     const since = Math.min(new Date().setHours(0, 0, 0, 0), pulledAt - PULL_OVERLAP_MS)
-    const query = everything || !pulledAt ? '' : `?since=${since}`
+    const query = scope === 'all' || !pulledAt ? '' : `?since=${since}`
     const res = await fetch(`/api/orders${query}`, { headers: authHeaders() })
     if (!res.ok) return
     const data: any[] = await res.json()
-    await getDatabase().orders.bulkUpsert(data.map(o => ({
+    await db.orders.bulkUpsert(data.map(o => ({
       id: o.id,
       orderNumber: o.orderNumber,
       items: o.items.map((i: any) => ({
@@ -104,25 +117,32 @@ async function pullOnce(everything: boolean) {
       cancelledAt: o.cancelledAt || null,
       syncedAt: startedAt, // came from server, so it's synced
     })))
-    pulledAt = startedAt
+    await settings.patch({ ordersPulledAt: startedAt, ordersPulledFor: pulledFor })
   } catch { /* offline — use local data */ }
 }
 
-let pulling: Promise<void> | null = null
+let pulling: Promise<void> = Promise.resolve()
+const waiting = new Map<PullScope, Promise<void>>()
 
-/** Only one download runs at a time across all pages. */
-function pullFromServer(everything: boolean): Promise<void> {
-  pulling ??= pullOnce(everything).finally(() => { pulling = null })
-  return pulling
+/** Downloads run one after another; the same request from several pages runs once. */
+function pullFromServer(scope: PullScope): Promise<void> {
+  let run = waiting.get(scope)
+  if (!run) {
+    run = pulling.then(() => pullOnce(scope)).finally(() => { waiting.delete(scope) })
+    waiting.set(scope, run)
+    pulling = run
+  }
+  return run
 }
 
 // Full sync cycle: push first, then pull
-export async function syncOrders(everything = false) {
+export async function syncOrders(scope: PullScope) {
   await pushUnsyncedOrders()
-  await pullFromServer(everything)
+  await pullFromServer(scope)
 }
 
-export function useOrders() {
+/** `onOpen`: what to download when the page opens. */
+export function useOrders(onOpen: PullScope = 'due') {
   const orders = ref<OrderDoc[]>([])
   let unsub: (() => void) | null = null
   let syncTimer: ReturnType<typeof setInterval> | null = null
@@ -140,9 +160,9 @@ export function useOrders() {
   onMounted(() => {
     loadLocal()
     // Sync on startup (push then pull)
-    setTimeout(() => syncOrders(), 2000)
-    // Sync every 30 seconds
-    syncTimer = setInterval(() => syncOrders(), 30_000)
+    setTimeout(() => syncOrders(onOpen), onOpen === 'due' ? 2000 : 0)
+    // Retries failed uploads; uses no network when nothing is waiting
+    syncTimer = setInterval(() => syncOrders('due'), 30_000)
   })
 
   onUnmounted(() => {

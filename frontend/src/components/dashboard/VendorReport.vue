@@ -59,7 +59,7 @@ async function load(quiet = false) {
 watch([startKey, endKey, vendorId], () => load(), { immediate: true })
 
 // Keep up with the totals above, which refresh at the same pace
-const timer = setInterval(() => { if (!loading.value) void load(true) }, 30_000)
+const timer = setInterval(() => { if (!loading.value) void load(true) }, 5 * 60_000)
 onUnmounted(() => clearInterval(timer))
 
 async function exportExcel() {

@@ -6,6 +6,9 @@ import type { ProductDoc } from '@/db/schemas/product'
 import type { OrderDoc } from '@/db/schemas/order'
 import { generateId } from '@/utils/id'
 import { compressImage, uploadProductImage } from '@/utils/productImages'
+import { createRefresher } from '@/utils/refresher'
+
+const refresher = createRefresher(5 * 60_000)
 
 export function useProducts() {
   const products = ref<ProductDoc[]>([])
@@ -55,8 +58,8 @@ export function useProducts() {
 
   onMounted(async () => {
     loadLocal()
-    await pullFromServer()
-    syncTimer = setInterval(pullFromServer, 30_000)
+    await refresher.now(pullFromServer)
+    syncTimer = refresher.start(pullFromServer)
   })
 
   onUnmounted(() => {

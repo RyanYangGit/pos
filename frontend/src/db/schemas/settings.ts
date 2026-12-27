@@ -7,6 +7,8 @@ export interface AppSettingsDoc {
   orderPrefix: string
   nextOrderSeq: number
   lastOrderDate: string
+  ordersPulledAt?: number   // last download of orders
+  ordersPulledFor?: string  // the company it was for
 }
 
 export const appSettingsSchema: RxJsonSchema<AppSettingsDoc> = {
@@ -20,6 +22,8 @@ export const appSettingsSchema: RxJsonSchema<AppSettingsDoc> = {
     orderPrefix: { type: 'string' },
     nextOrderSeq: { type: 'number' },
     lastOrderDate: { type: 'string' },
+    ordersPulledAt: { type: 'number' },
+    ordersPulledFor: { type: 'string' },
   },
   required: ['id', 'shopName', 'deviceName', 'orderPrefix', 'nextOrderSeq', 'lastOrderDate'],
 }

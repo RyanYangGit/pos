@@ -12,7 +12,7 @@ import OrderDetail from '@/components/order/OrderDetail.vue'
 
 const { userRole } = useAuth()
 const isAdmin = computed(() => userRole.value === 'admin' || userRole.value === 'super_admin')
-const { orders, cancelOrder, deleteOrder } = useOrders()
+const { orders, cancelOrder, deleteOrder } = useOrders('today')
 
 const today = formatDate(Date.now())
 const selectedDate = ref<string>(today)

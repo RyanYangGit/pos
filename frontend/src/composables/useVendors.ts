@@ -1,6 +1,9 @@
 import { ref, onMounted, onUnmounted } from 'vue'
 import { getDatabase } from '@/db'
 import { authHeaders } from '@/utils/token'
+import { createRefresher } from '@/utils/refresher'
+
+const refresher = createRefresher(5 * 60_000)
 
 export interface VendorDoc {
   id: string
@@ -50,8 +53,8 @@ export function useVendors() {
 
   onMounted(async () => {
     loadLocal()
-    await pullFromServer()
-    syncTimer = setInterval(pullFromServer, 30_000)
+    await refresher.now(pullFromServer)
+    syncTimer = refresher.start(pullFromServer)
   })
 
   onUnmounted(() => {

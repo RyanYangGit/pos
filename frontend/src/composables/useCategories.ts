@@ -3,6 +3,9 @@ import { getDatabase } from '@/db'
 import { authHeaders } from '@/utils/token'
 import type { CategoryDoc } from '@/db/schemas/category'
 import { generateId } from '@/utils/id'
+import { createRefresher } from '@/utils/refresher'
+
+const refresher = createRefresher(5 * 60_000)
 
 export function useCategories() {
   const categories = ref<CategoryDoc[]>([])
@@ -36,9 +39,8 @@ export function useCategories() {
 
   onMounted(async () => {
     loadLocal()
-    await pullFromServer()
-    // Sync every 30 seconds
-    syncTimer = setInterval(pullFromServer, 30_000)
+    await refresher.now(pullFromServer)
+    syncTimer = refresher.start(pullFromServer)
   })
 
   onUnmounted(() => {
