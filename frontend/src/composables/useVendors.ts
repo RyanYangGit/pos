@@ -38,16 +38,13 @@ export function useVendors() {
       if (!res.ok) return
       const data = await res.json()
       const db = getDatabase()
-      await db.vendors.find().remove()
-      for (const v of data) {
-        await db.vendors.insert({
-          id: v.id,
-          name: v.name,
-          isActive: v.is_active,
-          sortOrder: v.sort_order ?? 0,
-          productCount: v.product_count ?? 0,
-        })
-      }
+      await db.vendors.replaceAll(data.map((v: any) => ({
+        id: v.id,
+        name: v.name,
+        isActive: v.is_active,
+        sortOrder: v.sort_order ?? 0,
+        productCount: v.product_count ?? 0,
+      })))
     } catch { /* offline — use local data */ }
   }
 

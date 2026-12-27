@@ -47,7 +47,7 @@ export function useProducts() {
         soldCount: p.sold_count ?? 0,
         isActive: p.is_active,
         sortOrder: p.sort_order ?? 0,
-        createdAt: Date.now(),
+        createdAt: 0,
         updatedAt: Date.now(),
       })))
     } catch { /* offline — use local data */ }

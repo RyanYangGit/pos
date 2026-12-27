@@ -24,8 +24,8 @@ export function useDailySales() {
         orders.value = docs.map((d: any) => d.toJSON() as OrderDoc)
       })
     // This device may not have made the sales itself, so fetch them from the server
-    void syncOrders()
-    syncTimer = setInterval(syncOrders, 30_000)
+    void syncOrders(true)
+    syncTimer = setInterval(() => syncOrders(), 30_000)
   })
 
   onUnmounted(() => {

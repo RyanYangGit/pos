@@ -24,17 +24,13 @@ export function useCategories() {
       if (!res.ok) return
       const data = await res.json()
       const db = getDatabase()
-      // Clear local and replace with server data
-      await db.categories.find().remove()
-      for (const c of data) {
-        await db.categories.insert({
-          id: c.id,
-          name: c.name,
-          sortOrder: c.sort_order ?? 0,
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
-        })
-      }
+      await db.categories.replaceAll(data.map((c: any) => ({
+        id: c.id,
+        name: c.name,
+        sortOrder: c.sort_order ?? 0,
+        createdAt: 0,
+        updatedAt: Date.now(),
+      })))
     } catch { /* offline — use local data */ }
   }
 

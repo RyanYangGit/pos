@@ -3,7 +3,7 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -68,6 +68,7 @@ def _order_to_response(r: Order) -> OrderResponse:
 @router.get("", response_model=list[OrderResponse])
 async def list_orders(
     company_id: Optional[str] = Query(default=None),
+    since: Optional[int] = Query(default=None, description="Only orders made or cancelled at or after this time (ms)"),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -76,12 +77,10 @@ async def list_orders(
     else:
         cid = current_user.company_id
 
-    result = await db.execute(
-        select(Order)
-        .where(Order.exhibition_id == cid)
-        .options(selectinload(Order.items))
-        .order_by(Order.created_at.desc())
-    )
+    query = select(Order).where(Order.exhibition_id == cid)
+    if since is not None:
+        query = query.where(or_(Order.created_at >= since, Order.cancelled_at >= since))
+    result = await db.execute(query.options(selectinload(Order.items)).order_by(Order.created_at.desc()))
     rows = result.scalars().all()
     return [_order_to_response(r) for r in rows]
 

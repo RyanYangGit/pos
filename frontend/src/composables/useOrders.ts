@@ -71,52 +71,55 @@ async function pushOnce() {
   }
 }
 
-// Pull orders from server → merge into local DB (don't overwrite local unsynced orders)
-async function pullOnce() {
+const PULL_OVERLAP_MS = 3600_000 // allows for clock differences and orders that arrived late
+let pulledAt = 0 // start of the last successful download; 0 = none since the app opened
+
+// Pull orders from server → merge into local DB (don't overwrite local unsynced orders).
+// The first download fetches every order, later ones only today's and anything since the last one.
+async function pullOnce(everything: boolean) {
+  const startedAt = Date.now()
   try {
-    const res = await fetch('/api/orders', { headers: authHeaders() })
+    const since = Math.min(new Date().setHours(0, 0, 0, 0), pulledAt - PULL_OVERLAP_MS)
+    const query = everything || !pulledAt ? '' : `?since=${since}`
+    const res = await fetch(`/api/orders${query}`, { headers: authHeaders() })
     if (!res.ok) return
     const data: any[] = await res.json()
-    const db = getDatabase()
-
-    for (const o of data) {
-      // Upsert: server orders get merged into local DB
-      await db.orders.upsert({
-        id: o.id,
-        orderNumber: o.orderNumber,
-        items: o.items.map((i: any) => ({
-          productId: i.productId,
-          productName: i.productName,
-          unitPrice: i.unitPrice,
-          quantity: i.quantity,
-          subtotal: i.subtotal,
-          vendorId: i.vendorId ?? null,
-          vendorName: i.vendorName ?? null,
-        })),
-        totalAmount: o.totalAmount,
-        paymentMethod: o.paymentMethod,
-        note: o.note || null,
-        deviceId: o.deviceId,
-        createdAt: o.createdAt,
-        cancelledAt: o.cancelledAt || null,
-        syncedAt: Date.now(), // came from server, so it's synced
-      })
-    }
+    await getDatabase().orders.bulkUpsert(data.map(o => ({
+      id: o.id,
+      orderNumber: o.orderNumber,
+      items: o.items.map((i: any) => ({
+        productId: i.productId,
+        productName: i.productName,
+        unitPrice: i.unitPrice,
+        quantity: i.quantity,
+        subtotal: i.subtotal,
+        vendorId: i.vendorId ?? null,
+        vendorName: i.vendorName ?? null,
+      })),
+      totalAmount: o.totalAmount,
+      paymentMethod: o.paymentMethod,
+      note: o.note || null,
+      deviceId: o.deviceId,
+      createdAt: o.createdAt,
+      cancelledAt: o.cancelledAt || null,
+      syncedAt: startedAt, // came from server, so it's synced
+    })))
+    pulledAt = startedAt
   } catch { /* offline — use local data */ }
 }
 
 let pulling: Promise<void> | null = null
 
 /** Only one download runs at a time across all pages. */
-function pullFromServer(): Promise<void> {
-  pulling ??= pullOnce().finally(() => { pulling = null })
+function pullFromServer(everything: boolean): Promise<void> {
+  pulling ??= pullOnce(everything).finally(() => { pulling = null })
   return pulling
 }
 
 // Full sync cycle: push first, then pull
-export async function syncOrders() {
+export async function syncOrders(everything = false) {
   await pushUnsyncedOrders()
-  await pullFromServer()
+  await pullFromServer(everything)
 }
 
 export function useOrders() {
@@ -137,9 +140,9 @@ export function useOrders() {
   onMounted(() => {
     loadLocal()
     // Sync on startup (push then pull)
-    setTimeout(syncOrders, 2000)
+    setTimeout(() => syncOrders(), 2000)
     // Sync every 30 seconds
-    syncTimer = setInterval(syncOrders, 30_000)
+    syncTimer = setInterval(() => syncOrders(), 30_000)
   })
 
   onUnmounted(() => {

@@ -22,6 +22,15 @@ function saveStore(store: Record<string, any[]>) {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(store))
 }
 
+// Times stamped by this device on every download; a difference in these alone is no change
+const LOCAL_STAMPS = ['updatedAt', 'syncedAt']
+
+/** Lets a sync that brought nothing new skip the write and the redraw of every open page. */
+function sameContent(a: any, b: any): boolean {
+  const text = (v: any) => JSON.stringify(v, (k, x) => LOCAL_STAMPS.includes(k) ? !!x : x)
+  return text(a) === text(b)
+}
+
 function notify(name: string) {
   listeners[name]?.forEach(fn => fn())
 }
@@ -99,6 +108,7 @@ function createCollection(name: string) {
     // Swap the whole collection in one write, so readers never see it half-filled
     replaceAll: (docs: any[]) => {
       const store = loadStore()
+      if (sameContent(store[name] || [], docs)) return Promise.resolve()
       store[name] = docs
       saveStore(store)
       notify(name)
@@ -111,6 +121,27 @@ function createCollection(name: string) {
       saveStore(store)
       notify(name)
       return Promise.resolve(doc)
+    },
+    // Merge many documents in one write. Writing them one by one rewrites the whole store each time.
+    bulkUpsert: (docs: any[]) => {
+      const store = loadStore()
+      const list = store[name] ?? (store[name] = [])
+      const at = new Map<string, number>(list.map((r: any, i: number) => [r.id, i]))
+      let changed = false
+      for (const doc of docs) {
+        const idx = at.get(doc.id)
+        if (idx === undefined) {
+          at.set(doc.id, list.push(doc) - 1)
+        } else {
+          if (sameContent(list[idx], doc)) continue
+          list[idx] = doc
+        }
+        changed = true
+      }
+      if (!changed) return Promise.resolve()
+      saveStore(store)
+      notify(name)
+      return Promise.resolve()
     },
     upsert: (doc: any) => {
       const store = loadStore()
